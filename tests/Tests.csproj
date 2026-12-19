@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Lib>$(AppData)/XIVLauncher/addon/Hooks/dev/</Lib>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SentinelRewind.csproj" />
+    <Reference Include="Dalamud" HintPath="$(Lib)Dalamud.dll" Private="true"/>
+    <Reference Include="Dalamud.Bindings.ImGui" HintPath="$(Lib)Dalamud.Bindings.ImGui.dll" Private="true"/>
+    <Reference Include="FFXIVClientStructs" HintPath="$(Lib)FFXIVClientStructs.dll" Private="true"/>
+    <Reference Include="InteropGenerator.Runtime" HintPath="$(Lib)InteropGenerator.Runtime.dll" Private="true"/>
+    <Reference Include="Lumina" HintPath="$(Lib)Lumina.dll" Private="true"/>
+    <Reference Include="Lumina.Excel" HintPath="$(Lib)Lumina.Excel.dll" Private="true"/>
+    <Reference Include="Newtonsoft.Json" HintPath="$(Lib)Newtonsoft.Json.dll" Private="true"/>
+    <None Include="$(Lib)cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

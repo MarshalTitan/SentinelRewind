@@ -1,0 +1,24 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Author>MTitan</Author>
+    <Name>Sentinel Rewind</Name>
+    <Punchline>Review a local diagnostic timeline and capture redacted issue reports.</Punchline>
+    <Description>Review a local diagnostic timeline and capture redacted issue reports. Use /srewind to open Sentinel Rewind. Works independently of Sentinel Hub.</Description>
+    <RepoUrl>https://github.com/MarshalTitan/SentinelRewind</RepoUrl>
+    <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelRewind/main/assets/icon.png</IconUrl>
+    <Tags>sentinel;utility;rewind</Tags>
+    <SupportsProfiles>true</SupportsProfiles>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="Tests" />
+    <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.6.0.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.6.0.1]" />
+  </ItemGroup>
+</Project>

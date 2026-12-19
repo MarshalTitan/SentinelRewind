@@ -1,0 +1,68 @@
+name: Build, test and distribute
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: SentinelRewind-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare API 15 and pinned Core packages
+        shell: pwsh
+        run: |
+          $dest = "$env:AppData\XIVLauncher\addon\Hooks\dev"
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Invoke-WebRequest 'https://goatcorp.github.io/dalamud-distrib/latest.zip' -OutFile "$env:RUNNER_TEMP/dev.zip"
+          Expand-Archive "$env:RUNNER_TEMP/dev.zip" -DestinationPath $dest
+          python .github/package.py prepare
+      - run: dotnet restore tests/Tests.csproj --locked-mode
+      - run: dotnet build tests/Tests.csproj -c Release --no-restore
+      - run: dotnet run --project tests/Tests.csproj -c Release --no-build
+      - name: Check DLL bytes, API and archive contents
+        id: check
+        run: python .github/package.py check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SentinelRewind-${{ steps.check.outputs.version }}
+          path: bin/Release/SentinelRewind/latest.zip
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-live]')
+    needs: validate
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: SentinelRewind-${{ needs.validate.outputs.version }}
+          path: bin/Release/SentinelRewind
+      - name: Verify, publish immutable release and bootstrap child manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/package.py publish
+      - name: Promote child and verify exact catalog entry
+        uses: MarshalTitan/Sentinel/.github/actions/distribute@7b2dde20cd60ee1a5ec2915f8526557eee937c91
+        with:
+          internal-name: SentinelRewind
+          version: ${{ needs.validate.outputs.version }}
+          tag: v${{ needs.validate.outputs.version }}
+          notification-token: ${{ secrets.DALAMUD_CATALOG_TOKEN }}
