@@ -328,12 +328,7 @@ internal sealed partial class Feature : IDisposable
         nextDependencyCheck = now + 60_000;
         try
         {
-            var found = Dependency.Known.Select(s => new Dependency(s, Availability.Missing, null)).ToArray();
-            foreach (var plugin in pi!.InstalledPlugins)
-            {
-                if (Dependency.Identify(plugin.InternalName) is not { } key) continue;
-                found[(int)key] = new(key, plugin.IsLoaded ? Availability.Loaded : Availability.Disabled, plugin.Version);
-            }
+            var found = Dependency.Scan(pi!.InstalledPlugins.Select(p => (p.InternalName, p.IsLoaded, p.Version)));
             for (var i = 0; i < found.Length && i < Dependencies.Length; i++)
             {
                 if (found[i] == Dependencies[i]) continue;

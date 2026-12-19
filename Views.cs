@@ -216,21 +216,19 @@ internal sealed partial class Feature
     {
         Heading(c, "Dependencies");
         c.Text(!settings.MonitorDependencies ? "Plugin monitoring is off." : !settings.Recording ? "Paused   ·   Showing last scan."
-            : "Installed versions and load state   ·   Availability does not guarantee IPC readiness.", 5, 92, 18, c.Width - 10, Muted);
-        var panel = c.At(0, 130, c.Width, Math.Max(178, 75 + Dependencies.Length * 49));
-        panel.Card("Plugin status", ObsidianIcon.Plug);
-        if (Dependencies.Length == 0) panel.Text("No scan available.", 24, 109, 20, c.Width - 48, Muted);
-        for (int i = 0; i < Dependencies.Length; i++)
+            : "Optional plugins   ·   Load state and version only. Check readiness in each plugin.", 5, 92, 18, c.Width - 10, Muted);
+        if (Dependencies.Length == 0)
         {
-            var d = Dependencies[i];
-            var y = 87 + i * 49;
-            if (i > 0) panel.Line(22, y - 24, c.Width - 22, y - 24, Rule, 1, .5f);
-            panel.Text(d.Service.ToString(), 25, y, 20, c.Width - 326);
-            panel.Text(d.Version?.ToString() ?? "—", c.Width - 292, y, 18, 139, Silver);
-            panel.Dot(c.Width - 127, y, 6, d.State == Availability.Loaded ? Mint : Muted);
-            panel.Text(d.State.ToString(), c.Width - 107, y, 18, 94, d.State == Availability.Loaded ? Mint : Muted);
+            var panel = c.At(0, 130, c.Width, 162);
+            panel.Card("Plugin status", ObsidianIcon.Plug);
+            panel.Text("No scan available.", 24, 109, 20, c.Width - 48, Muted);
+            return 130 + panel.Height;
         }
-        return 130 + panel.Height;
+        c.Cursor(0, 130);
+        foreach (var d in Dependencies)
+            SentinelStatusCard.DrawPlugin(d.Service.ToString(), d.Name, d.Status, d.Loaded,
+                required: false, scale: c.Scale, description: d.Version == null ? null : $"Version {d.Version}");
+        return (ImGui.GetCursorScreenPos().Y - c.Origin.Y) / c.Scale;
     }
 
     private float DrawRecording(ObsidianCanvas c)

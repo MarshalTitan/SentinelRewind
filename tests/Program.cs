@@ -43,6 +43,18 @@ recorder.Receive(new(SignalSource.Rewind, SignalKind.Ready, 0), now);
 Check(recorder.Freeze(now, 5, []).Events.Length == 0, "Reject unknown, out-of-range and spoofed local signals");
 Check(Dependency.Identify("unlisted-private-item") == null && Dependency.Identify("3") == null, "No arbitrary plugin names");
 Check(Dependency.Identify("sonar") == Service.SonarPlugin, "Approved dependency alias");
+var version = new Version(1, 2, 3, 4);
+var scan = Dependency.Scan([("sonar", true, version), ("SonarPlugin", false, version),
+    ("SentinelFarms", true, version), ("SentinelSpoils", false, version), ("custom", true, version)]);
+Check(scan.Length == Dependency.Known.Length && scan.Count(d => d.Loaded) == 2 &&
+    scan[(int)Service.SonarPlugin].Loaded && scan[(int)Service.SentinelFarms].Status == "LOADED",
+    "A loaded alias takes precedence and unlisted providers do not appear");
+Check(scan[(int)Service.SentinelSpoils] is { Loaded: false, Status: "INSTALLED · INACTIVE", Version: not null } &&
+    scan[(int)Service.SentinelReset] is { Loaded: false, Status: "MISSING", Version: null },
+    "Installed but inactive and missing providers have separate neutral labels");
+Check(Dependency.Scan([])[(int)Service.SentinelFarms].State == Availability.Missing &&
+    Dependency.Scan([("SentinelFarms", true, version)])[(int)Service.SentinelFarms].Loaded,
+    "Rescanning detects removal and reinstallation");
 recorder.Receive(new(SignalSource.Train, SignalKind.NavigationFailed, 98765), now);
 recorder.Receive(new(SignalSource.Train, SignalKind.Recovery, 98765), now);
 recorder.Receive(new(SignalSource.Train, SignalKind.Stuck, 0), now);

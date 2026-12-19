@@ -17,7 +17,8 @@ internal static class Demo
             new(Service.SentinelTrain, Availability.Loaded, new Version(1, 0, 0, 0)),
             new(Service.SentinelHub, Availability.Loaded, new Version(1, 0, 0, 0)),
             new(Service.vnavmesh, Availability.Loaded, new Version(1, 0, 0, 0)),
-            new(Service.SonarPlugin, Availability.Disabled, new Version(1, 0, 0, 0))
+            new(Service.SonarPlugin, Availability.Disabled, new Version(1, 0, 0, 0)),
+            new(Service.SentinelReset, Availability.Missing, null)
         ];
         var frames = new Frames();
         for (var i = 0; i < 300; i++) frames.Record(i == 100 ? 41.9 : 16.6);

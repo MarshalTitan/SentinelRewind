@@ -33,13 +33,42 @@ internal enum Service
 {
     SentinelRewind, SentinelHub, SRankSentinel, SentinelTrain, SentinelLeves, SentinelScheduler,
     SentinelRelay, ClassySentinel, SentinelHUD, SentinelProfiles, SentinelDuo, SentinelGoals,
-    SentinelInventory, vnavmesh, Lifestream, SonarPlugin, HuntAlerts, Splatoon
+    SentinelInventory, vnavmesh, Lifestream, SonarPlugin, HuntAlerts, Splatoon,
+    SentinelSpoils, SentinelFarms, SentinelReset
 }
 
 internal enum Availability { Unknown, Missing, Disabled, Loaded }
 
 internal readonly record struct Dependency(Service Service, Availability State, Version? Version)
 {
+    // These labels are deliberately excluded from the diagnostic export.
+    internal bool Loaded => State == Availability.Loaded;
+    internal string Status => State switch
+    {
+        Availability.Loaded => "LOADED",
+        Availability.Disabled => "INSTALLED · INACTIVE",
+        Availability.Missing => "MISSING",
+        _ => "UNKNOWN"
+    };
+    internal string Name => Service switch
+    {
+        Service.SRankSentinel => "S Rank Sentinel",
+        Service.ClassySentinel => "Classy Sentinel",
+        Service.SonarPlugin => "Sonar",
+        _ => Service.ToString().Replace("Sentinel", "Sentinel ")
+    };
+
+    internal static Dependency[] Scan(IEnumerable<(string Name, bool Loaded, Version Version)> plugins)
+    {
+        var found = Known.Select(s => new Dependency(s, Availability.Missing, null)).ToArray();
+        foreach (var plugin in plugins)
+        {
+            if (Identify(plugin.Name) is not { } key || found[(int)key].Loaded) continue;
+            found[(int)key] = new(key, plugin.Loaded ? Availability.Loaded : Availability.Disabled, plugin.Version);
+        }
+        return found;
+    }
+
     public static Service? Identify(string? name)
     {
         if (string.Equals(name, "Sonar", StringComparison.OrdinalIgnoreCase)) return Service.SonarPlugin;
