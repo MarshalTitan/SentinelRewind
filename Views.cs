@@ -11,7 +11,7 @@ internal sealed partial class Feature
     private Entry[] visible = [];
     private int currentPage, filter;
     private bool clearing;
-    private static readonly string[] Filters = ["All", "Travel", "Issues", "Frames"];
+    private static readonly string[] Filters = ["All", "Travel", "Issues", "Frames", "Actions", "Game"];
 
     public void Draw(int page, ObsidianCanvas c)
     {
@@ -55,36 +55,43 @@ internal sealed partial class Feature
                 1 => e.IsTravel,
                 2 => e.Level != Severity.Info,
                 3 => e.Performance.Count > 0,
+                4 => e.Game?.IsAction == true,
+                5 => e.Game != null,
                 _ => true
             }).Reverse().ToArray();
             nextTimeline = Environment.TickCount64 + 1000;
         }
         var snapshot = timeline;
         var w = c.Width;
-        bool compact = w < 760;
+        bool compact = w < 920;
         Heading(c, "Timeline", compact ? 235 : 460);
         if (!compact)
             c.Pill(settings.Recording ? "Recording" : "Paused", w - 445, 19, 178, 42, settings.Recording ? Mint : Gold, true);
         if (CaptureButton(c, compact ? 215 : 245)) Capture();
-        var frames = snapshot.Performance;
+        bool live = settings.Recording && settings.MonitorGame && settings.MonitorCombat;
+        var input = !live ? "Off" : feed?.Feed switch
+        {
+            ActionFeed.RequestsAndEffects => "Inputs + effects", ActionFeed.Effects => "Effects only",
+            ActionFeed.Requests => "Inputs only", _ => "Cast bars only"
+        };
         var block = (w - 30) / 3;
         Stat(c.At(0, 83, block, 134), ObsidianIcon.Layers, "Recorded", $"{snapshot.Events.Length:N0}",
             settings.Recording ? $"Last {settings.RetentionMinutes} min" : "Paused", Mint);
         Stat(c.At(block + 15, 83, block, 134), ObsidianIcon.Warning, "Issues", Recorder.Count(snapshot.Errors, "error"),
             Recorder.Count(snapshot.Warnings, "warning"), snapshot.Errors > 0 ? Danger : snapshot.Warnings > 0 ? Gold : Mint);
-        Stat(c.At(2 * block + 30, 83, block, 134), ObsidianIcon.Pulse, "Frame time",
-            frames.Count > 0 ? $"{frames.AverageMs:0.0} ms" : "—",
-            frames.Count > 0 ? $"Peak {frames.PeakMs:0.0} ms" : "No samples", frames.Hitches > 0 ? Gold : Mint);
+        Stat(c.At(2 * block + 30, 83, block, 134), ObsidianIcon.Pulse, "Confirmed actions",
+            $"{snapshot.Counts.Confirmed:N0}", input,
+            live && feed?.Feed!=ActionFeed.RequestsAndEffects ? Gold : Mint);
 
         int rows = Math.Clamp((int)((c.Height - (compact ? 443 : 390)) / 55), 6, 14);
         int pages = Math.Max(1, (visible.Length + rows - 1) / rows);
         currentPage = Math.Clamp(currentPage, 0, pages - 1);
         var panel = c.At(0, 235, w, (compact ? 188 : 137) + 55 * rows);
-        panel.Card("Recent events", ObsidianIcon.History, reserve: compact ? 0 : 465);
-        float chip = compact ? (w - 48) / 4 : 110;
+        panel.Card("Recent events", ObsidianIcon.History, reserve: compact ? 0 : 615);
+        float chip = compact ? (w - 36) / Filters.Length : 100;
         for (int i = 0; i < Filters.Length; i++)
         {
-            var x = (compact ? 20 : w - 458) + i * chip;
+            var x = (compact ? 20 : w - 612) + i * chip;
             var y = compact ? 70 : 12;
             var selected = filter == i;
             if (selected) panel.Fill(x, y, chip - 8, 37, Mint, 9, .14f);
@@ -108,16 +115,17 @@ internal sealed partial class Feature
         {
             var entry = visible[start + i];
             var y = top + 27 + i * 55;
-            var dot = compact ? 118 : 153;
+            var dot = compact ? 148 : 163;
             var source = compact ? 120 : 177;
             if (i + 1 != count) panel.Line(dot, y, dot, y + 55, Rule, 1.6f);
-            panel.Text(entry.Utc.ToLocalTime().ToString("HH:mm:ss"), 20, y, 19, dot - 36, Muted);
+            panel.Text(entry.Utc.ToLocalTime().ToString("HH:mm:ss.fff"), 18, y, 17, dot - 36, Muted);
             panel.Dot(dot, y, 11, Panel);
             panel.Dot(dot, y, 6.5f, Tone(entry));
             if (entry.Level != Severity.Info)
                 panel.Fill(dot + 15, y - 22, w - dot - 34, 44, Tone(entry), 9, .07f);
             panel.Text(entry.Origin, dot + 28, y, 19, source - 34, Silver, true);
             panel.Text(entry.Message, dot + source, y, 20, w - dot - source - 26, entry.Level == Severity.Info ? Ink : Tone(entry));
+            panel.Hit("event-" + i, 12, y - 24, w - 24, 48, Archive.Line(entry,snapshot.EndUtc));
             if (i + 1 != count) panel.Line(dot + 24, y + 27, w - 23, y + 27, Rule, 1, .5f);
         }
         Pager(panel, ref currentPage, pages, $"{visible.Length:N0} events   ·   Local time", panel.Height - 59);
@@ -161,7 +169,7 @@ internal sealed partial class Feature
             var prompt = c.At(0, 197, width, 210);
             prompt.Card("Local review", ObsidianIcon.Shield);
             prompt.Text("Captures stay in memory until you export a ZIP.", 24, 97, 21, width - 48, Mint, true);
-            prompt.Text("Only event codes, counts, timestamps, plugin versions and recording options are included.", 24, 139, 18, width - 48, Silver);
+            prompt.Text("Review actions, XYZ positions, zones, times and plugin versions before sharing.", 24, 139, 18, width - 48, Silver);
             prompt.Text("Screenshots are optional and limited to the reviewed timeline.", 24, 176, 18, width - 48, Silver);
             return 407;
         }
@@ -179,7 +187,7 @@ internal sealed partial class Feature
             y += 55;
         }
         y = ImageSection(c, snapshot, y);
-        c.Text("report.txt   ·   events.json   ·   diagnostics.json" + (includeImage ? "   ·   timeline.png" : ""), 5, y + 12, 17, width - 12, Muted);
+        c.Text("report.txt   ·   events.json   ·   gameplay.json   ·   diagnostics.json" + (includeImage ? "   ·   timeline.png" : ""), 5, y + 12, 17, width - 12, Muted);
         y += 41;
         const int linesPerPage = 12;
         int lines = overview.Length + snapshot.Events.Length;
@@ -191,10 +199,11 @@ internal sealed partial class Feature
         for (int i = 0; i < count; i++)
         {
             int index = start + i;
-            string line = index < overview.Length ? overview[index] : Archive.Line(snapshot.Events[index - overview.Length]);
+            string line = index < overview.Length ? overview[index] : Archive.Line(snapshot.Events[index - overview.Length], snapshot.EndUtc);
+            report.Hit("report-" + i, 14, 74 + 36 * i, width - 28, 34, line);
             report.Text(line, 24, 91 + 36 * i, 17, width - 48, index < overview.Length ? Silver : Ink);
         }
-        Pager(report, ref reportPage, pages, "Chronological   ·   UTC", report.Height - 59);
+        Pager(report, ref reportPage, pages, "Chronological   ·   Local time", report.Height - 59);
         return y + report.Height;
     }
 
@@ -241,11 +250,11 @@ internal sealed partial class Feature
             Configure();
         }
         c.Text("Shorter retention removes older entries immediately. Frozen captures are separate.", 5, 204, 18, c.Width - 10, Muted);
-        var card = c.At(0, 240, c.Width, 482);
+        var card = c.At(0, 240, c.Width, 646);
         card.Card("Sources", ObsidianIcon.Layers);
-        if (Row(0, "Record diagnostics", "Pause all sources while the existing timeline expires.", settings.Recording))
+        if (Row(0, "Record timeline", "Pause all sources while the existing timeline expires.", settings.Recording))
         { settings.Recording = !settings.Recording; Configure(); }
-        if (Row(1, "Game activity", "Travel, movement, targets, mounts and combat.", settings.MonitorGame))
+        if (Row(1, "Game activity", "Areas, duties, job, health, movement, mounts and targets.", settings.MonitorGame))
         { settings.MonitorGame = !settings.MonitorGame; Configure(); }
         if (Row(2, "Sentinel events", "Typed decisions and outcomes from participating plugins.", settings.MonitorSignals))
         { settings.MonitorSignals = !settings.MonitorSignals; Configure(); }
@@ -253,14 +262,18 @@ internal sealed partial class Feature
         { settings.MonitorFrames = !settings.MonitorFrames; Configure(); }
         if (Row(4, "Plugin availability", "Versions and load state for known Sentinel dependencies.", settings.MonitorDependencies))
         { settings.MonitorDependencies = !settings.MonitorDependencies; Configure(); }
-        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, 753, 18, c.Width - 10, Muted);
-        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, 786, 218, 44, ObsidianIcon.Close, Danger))
+        if (Row(5, "Actions and statuses", "Game activity must be on. Captures casts, inputs, effects and status changes.", settings.MonitorCombat))
+        { settings.MonitorCombat = !settings.MonitorCombat; Configure(); }
+        if (Row(6, "Record XYZ coordinates", "Adds positions and heading to game events. Clear memory to remove past entries.", settings.MonitorPositions))
+        { settings.MonitorPositions = !settings.MonitorPositions; Configure(); }
+        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, 917, 18, c.Width - 10, Muted);
+        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, 950, 218, 44, ObsidianIcon.Close, Danger))
         {
             if (clearing) Clear();
             clearing = !clearing;
         }
-        if (clearing && c.Button("cancel", "Cancel", 232, 786, 133, 44)) clearing = false;
-        return 830;
+        if (clearing && c.Button("cancel", "Cancel", 232, 950, 133, 44)) clearing = false;
+        return 994;
 
         bool Row(int index, string name, string hint, bool on)
         {

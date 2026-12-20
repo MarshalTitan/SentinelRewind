@@ -11,6 +11,8 @@ public sealed class Settings : SentinelPreferences
     public bool Recording { get; set; } = true;
     public bool MonitorGame { get; set; } = true;
     public bool MonitorSignals { get; set; } = true;
+    public bool MonitorPositions { get; set; } = true;
+    public bool MonitorCombat { get; set; } = true;
     public bool MonitorFrames { get; set; } = true;
     public bool MonitorDependencies { get; set; } = true;
 
@@ -23,18 +25,18 @@ public sealed class Settings : SentinelPreferences
     }
 
     // Never serialize the whole configuration into an export.
-    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies);
+    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat);
 }
 
 internal readonly record struct Policy(int RetentionMinutes, bool Recording, bool MonitorGame,
-    bool MonitorSignals, bool MonitorFrames, bool MonitorDependencies);
+    bool MonitorSignals, bool MonitorFrames, bool MonitorDependencies, bool MonitorPositions=true, bool MonitorCombat=true);
 
 internal enum Service
 {
     SentinelRewind, SentinelHub, SRankSentinel, SentinelTrain, SentinelLeves, SentinelScheduler,
     SentinelRelay, ClassySentinel, SentinelHUD, SentinelProfiles, SentinelDuo, SentinelGoals,
     SentinelInventory, vnavmesh, Lifestream, SonarPlugin, HuntAlerts, Splatoon,
-    SentinelSpoils, SentinelFarms, SentinelReset
+    SentinelSpoils, SentinelFarms, SentinelReset, SentinelAzure, SentinelWorkshop, BossMod, BossModReborn, RotationSolver, WrathCombo, AutoDuty, Questionable
 }
 
 internal enum Availability { Unknown, Missing, Disabled, Loaded }
@@ -85,7 +87,7 @@ internal enum Observation
 {
     Signal, MovementStarted, MovementStopped, TargetCleared, TeleportCast, ReturnCast,
     DependencyLoaded, DependencyLost, DependencyChanged, InventoryUnavailable,
-    FrameSample, FrameHitch, GameUnavailable
+    FrameSample, FrameHitch, GameUnavailable, Gameplay
 }
 
 internal enum Severity { Info, Warning, Error }
@@ -117,13 +119,15 @@ internal struct Frames
 }
 
 // Only typed local observations and a small set of numeric IPC fields can enter the ring.
-// No strings, object identifiers, world IDs, positions, exception details or log lines.
+// Gameplay labels come from game sheets or generated session aliases. Never use actor names.
 internal readonly record struct Entry(
     DateTime Utc, SignalSource Source, SignalKind? Kind = null, int? Number = null,
-    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default)
+    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null)
 {
     public Severity Level => Observation switch
     {
+        Observation.Gameplay when Game?.Event is Moment.ActionFeedOverflow or Moment.ActionFeedUnavailable
+            or Moment.Death or Moment.DutyWipe or Moment.JumpStalled => Severity.Warning,
         Observation.DependencyLost or Observation.FrameHitch or Observation.InventoryUnavailable or
             Observation.GameUnavailable => Severity.Warning,
         _ => Kind switch
@@ -139,6 +143,12 @@ internal readonly record struct Entry(
     public string Origin => Source switch
     {
         SignalSource.SRank => "S Rank",
+        SignalSource.Rewind when Game is {} item => item.Actor switch
+        {
+            Participant.Target => item.Alias??"Target",
+            Participant.Other => "Incoming",
+            _ => item.IsAction?"Self":item.IsMovement?"Movement":"Game"
+        },
         SignalSource.Rewind when Observation is Observation.FrameHitch or Observation.FrameSample => "Framework",
         SignalSource.Rewind when Service != null => "Plugins",
         SignalSource.Rewind when Observation is Observation.InventoryUnavailable or Observation.GameUnavailable => "Rewind",
@@ -146,12 +156,13 @@ internal readonly record struct Entry(
         _ => Source.ToString()
     };
 
-    public string Action => (Kind?.ToString() ?? Observation.ToString());
+    public string Action => (Game?.Event.ToString() ?? Kind?.ToString() ?? Observation.ToString());
     private static readonly Regex Words = new("(?<=[a-z])(?=[A-Z])", RegexOptions.CultureInvariant);
     public string Message
     {
         get
         {
+            if (Game is {} game) return game.Describe;
             if (Performance.Count > 0)
                 return FormattableString.Invariant($"Frames   {Performance.AverageMs:0.0} ms avg   {Performance.PeakMs:0.0} ms peak   {Performance.Hitches} slow");
             var text = Kind switch
@@ -166,7 +177,7 @@ internal readonly record struct Entry(
         }
     }
 
-    public bool IsTravel => Observation is Observation.MovementStarted or Observation.MovementStopped
+    public bool IsTravel => Game?.IsMovement==true || Observation is Observation.MovementStarted or Observation.MovementStopped
         or Observation.TeleportCast or Observation.ReturnCast || Kind is SignalKind.MountRequested or SignalKind.Mounted
         or SignalKind.Dismounted or SignalKind.NavigationRequested or SignalKind.NavigationSucceeded
         or SignalKind.NavigationFailed or SignalKind.TeleportRequested or SignalKind.TeleportSucceeded
@@ -175,11 +186,12 @@ internal readonly record struct Entry(
 }
 
 internal sealed record Snapshot(DateTime EndUtc, int Minutes, Policy Policy, Dependency[] Dependencies,
-    Entry[] Events, long Evictions)
+    Entry[] Events, long Evictions, RuntimeInfo? Runtime = null)
 {
     public int Warnings { get; } = Events.Count(e => e.Level == Severity.Warning);
     public int Errors { get; } = Events.Count(e => e.Level == Severity.Error);
     public Frames Performance { get; } = Combine(Events);
+    public GameCounts Counts { get; } = GameCounts.From(Events);
 
     private static Frames Combine(Entry[] entries)
     {
@@ -191,7 +203,7 @@ internal sealed record Snapshot(DateTime EndUtc, int Minutes, Policy Policy, Dep
 
 internal sealed class Recorder
 {
-    internal const int Capacity = 8192;
+    internal const int Capacity = 32768;
     private readonly Queue<Entry> events = new(Capacity);
     private Policy policy;
     private long evictions;
@@ -270,12 +282,20 @@ internal sealed class Recorder
         {
             bool enabled = entry.Observation switch
             {
+                Observation.Gameplay when entry.Game==null => false,
+                Observation.Gameplay when entry.Game is { Event:Moment.Position } => policy.MonitorGame && policy.MonitorPositions,
+                Observation.Gameplay when entry.Game is { IsAction:true } or { StatusRow:not null } or { Event:Moment.ActionFeedOverflow or Moment.ActionFeedUnavailable } => policy.MonitorGame && policy.MonitorCombat,
                 Observation.FrameSample or Observation.FrameHitch => policy.MonitorFrames,
                 Observation.DependencyChanged or Observation.DependencyLoaded or Observation.DependencyLost
                     or Observation.InventoryUnavailable => policy.MonitorDependencies,
                 _ => policy.MonitorGame
             };
-            if (enabled) Add(entry);
+            if (enabled)
+            {
+                if (!policy.MonitorPositions && entry.Game is { Location:not null } game)
+                    entry=entry with {Game=game with {Location=null}};
+                Add(entry);
+            }
         }
     }
 

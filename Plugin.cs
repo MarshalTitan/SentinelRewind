@@ -16,11 +16,12 @@ public sealed class Plugin : IDalamudPlugin
         IObjectTable objectTable,
         ITargetManager targetManager,
         ITextureProvider textureProvider,
-        ITextureReadbackProvider textureReadbackProvider)
+        ITextureReadbackProvider textureReadbackProvider,
+        IDataManager data, IDutyState duty, IGameInteropProvider interop, IGameGui gui)
     {
         var settings = pi.GetPluginConfig() as Settings ?? new Settings();
         void Save() => pi.SavePluginConfig(settings);
-        feature = new Feature(settings, Save, pi, framework, clientState, condition, objectTable, targetManager, textureProvider, textureReadbackProvider);
+        feature = new Feature(settings, Save, pi, framework, clientState, condition, objectTable, targetManager, textureProvider, textureReadbackProvider, data, duty, interop, gui);
         try
         {
             host = new SentinelHost(pi, commands, "SentinelRewind", "Sentinel Rewind", "/srewind",

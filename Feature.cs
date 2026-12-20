@@ -24,8 +24,6 @@ internal sealed partial class Feature : IDisposable
     private volatile bool dependenciesDirty = true;
     private long nextDependencyCheck, nextSample, nextFrames, nextSummary;
     private Vector3? previous;
-    private ulong previousTarget;
-    private uint previousCast;
     private long movingUntil;
     private Frames frames;
     private volatile string summary = "";
@@ -48,7 +46,8 @@ internal sealed partial class Feature : IDisposable
 
     public Feature(Settings settings, Action save, IDalamudPluginInterface? pi, IFramework? framework,
         IClientState? client, ICondition? condition, IObjectTable? objects, ITargetManager? targets,
-        ITextureProvider? textures, ITextureReadbackProvider? readback)
+        ITextureProvider? textures, ITextureReadbackProvider? readback, IDataManager? data = null,
+        IDutyState? duty = null, IGameInteropProvider? interop = null, IGameGui? gui = null)
     {
         this.settings = settings;
         this.save = save;
@@ -60,6 +59,9 @@ internal sealed partial class Feature : IDisposable
         this.targets = targets;
         this.textures = textures;
         this.readback = readback;
+        this.data=data;
+        this.duty=duty;
+        this.gui=gui;
         settings.Normalize();
         History.Configure(settings.Policy, DateTime.UtcNow);
         summary = History.Summary(DateTime.UtcNow);
@@ -71,9 +73,18 @@ internal sealed partial class Feature : IDisposable
         if (client != null)
         {
             client.TerritoryChanged += Territory;
+            client.Login += Clear;
             client.Logout += Logout;
         }
         if (condition != null) condition.ConditionChange += Condition;
+        if (duty!=null)
+        {
+            duty.DutyStarted+=OnStarted;
+            duty.DutyWiped+=OnWipe;
+            duty.DutyRecommenced+=OnRestart;
+            duty.DutyCompleted+=OnComplete;
+        }
+        if (interop!=null) feed=new(interop,actions);
         if (framework != null) framework.Update += Update;
     }
 
@@ -86,8 +97,17 @@ internal sealed partial class Feature : IDisposable
         if (client != null)
         {
             client.TerritoryChanged -= Territory;
+            client.Login -= Clear;
             client.Logout -= Logout;
         }
+        if (duty!=null)
+        {
+            duty.DutyStarted-=OnStarted;
+            duty.DutyWiped-=OnWipe;
+            duty.DutyRecommenced-=OnRestart;
+            duty.DutyCompleted-=OnComplete;
+        }
+        feed?.Dispose();
         subscription?.Dispose();
         Clear();
     }
@@ -137,8 +157,9 @@ internal sealed partial class Feature : IDisposable
         settings.Page = 1;
         if (pendingExport != null) { notice = "Wait for the current ZIP to finish."; return; }
         Discard();
+        if (settings.Recording && settings.MonitorGame && settings.MonitorCombat) DrainActions();
         FlushFrames();
-        frozen = History.Freeze(DateTime.UtcNow, settings.CaptureMinutes, Dependencies);
+        frozen = History.Freeze(DateTime.UtcNow, settings.CaptureMinutes, Dependencies) with {Runtime=Runtime()};
         overview = Archive.Overview(frozen);
         reportPage = 0;
         notice = "Frozen in memory. Review before exporting.";
@@ -186,9 +207,23 @@ internal sealed partial class Feature : IDisposable
 
     private void Configure()
     {
+        // Commit callbacks received under the previous settings before applying changes.
+        DrainActions();
         settings.Normalize();
         History.Configure(settings.Policy, DateTime.UtcNow);
-        if (!settings.Recording || !settings.MonitorGame) ResetMovement();
+        if (!settings.Recording || !settings.MonitorGame)
+        {
+            priorZone=null;
+            panels.Clear();
+            ResetSample();
+        }
+        else if (!settings.MonitorCombat)
+        {
+            actions.Bind(0,0);
+            selfCast=targetCast=default;
+            statuses.Clear();
+        }
+        if (!settings.MonitorPositions) location=null;
         if (!settings.Recording || !settings.MonitorFrames) frames = default;
         if (!settings.MonitorDependencies) Dependencies = [];
         dependenciesDirty = true;
@@ -199,20 +234,17 @@ internal sealed partial class Feature : IDisposable
     private void Clear()
     {
         History.Clear();
-        ResetMovement();
+        owner=0;
+        priorZone=null;
+        aliases.Clear();
+        panels.Clear();
+        ResetSample();
         frames = default;
         timeline = null;
         visible = [];
         Discard();
         nextTimeline = nextSummary = 0;
         summary = History.Summary(DateTime.UtcNow);
-    }
-
-    private void ResetMovement()
-    {
-        previous = null;
-        previousTarget = previousCast = 0;
-        movingUntil = 0;
     }
 
     private void Logout(int _, int __) => Clear();
@@ -226,7 +258,8 @@ internal sealed partial class Feature : IDisposable
 
     private void Territory(uint id)
     {
-        ResetMovement();
+        if (area!=null) { DrainActions(); priorZone=area; }
+        ResetSample();
         if (id is > 0 and <= ushort.MaxValue)
             History.Observe(new(DateTime.UtcNow, SignalSource.Rewind, SignalKind.TerritoryChanged, (int)id));
     }
@@ -237,9 +270,6 @@ internal sealed partial class Feature : IDisposable
         SignalKind? kind = flag switch
         {
             ConditionFlag.Mounting or ConditionFlag.Mounting71 when on => SignalKind.MountRequested,
-            ConditionFlag.Mounted => on ? SignalKind.Mounted : SignalKind.Dismounted,
-            ConditionFlag.InCombat => on ? SignalKind.CombatStarted : SignalKind.CombatEnded,
-            ConditionFlag.Unconscious => on ? SignalKind.Death : SignalKind.Raised,
             _ => null
         };
         if (kind.HasValue) History.Observe(new(DateTime.UtcNow, SignalSource.Rewind, kind.Value));
@@ -264,12 +294,12 @@ internal sealed partial class Feature : IDisposable
             if (now >= nextFrames) FlushFrames();
         }
         if (!settings.MonitorGame || now < nextSample) return;
-        nextSample = now + 250;
+        nextSample = now + 100;
         try { Sample(now); }
         catch
         {
+            ResetSample();
             nextSample = now + 5000;
-            ResetMovement();
             Observe(Observation.GameUnavailable);
         }
     }
@@ -285,42 +315,6 @@ internal sealed partial class Feature : IDisposable
 
     private void Observe(Observation what, Service? service = null) =>
         History.Observe(new(DateTime.UtcNow, SignalSource.Rewind, Observation: what, Service: service));
-
-    private void Sample(long now)
-    {
-        var player = objects?.LocalPlayer;
-        if (player == null || condition?[ConditionFlag.BetweenAreas] == true || condition?[ConditionFlag.BetweenAreas51] == true)
-        {
-            ResetMovement();
-            return;
-        }
-        // Compare only in memory. Never send coordinates or target IDs to the recorder.
-        var position = player.Position;
-        if (previous is { } last && Vector3.DistanceSquared(last, position) > .0025f)
-        {
-            if (movingUntil == 0) Observe(Observation.MovementStarted);
-            movingUntil = now + 1000;
-        }
-        else if (movingUntil != 0 && now >= movingUntil)
-        {
-            Observe(Observation.MovementStopped);
-            movingUntil = 0;
-        }
-        previous = position;
-
-        var target = targets?.Target?.GameObjectId ?? 0;
-        if (target != previousTarget)
-        {
-            if (target == 0) Observe(Observation.TargetCleared);
-            else History.Observe(new(DateTime.UtcNow, SignalSource.Rewind, SignalKind.TargetChanged));
-            previousTarget = target;
-        }
-        // Action sheet IDs for Teleport / Return. Seeing a cast is not evidence of arrival.
-        uint cast = player is { IsCasting: true, CastActionType: 1 } ? player.CastActionId : 0;
-        if (cast != previousCast && cast is 5 or 6)
-            Observe(cast == 5 ? Observation.TeleportCast : Observation.ReturnCast);
-        previousCast = cast;
-    }
 
     private void ScanDependencies(long now)
     {

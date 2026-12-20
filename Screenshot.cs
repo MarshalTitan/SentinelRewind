@@ -61,7 +61,7 @@ internal sealed partial class Feature
             bool initiallyEmpty = list.VtxBuffer.Size == 0;
             c.Fill(0, 0, c.Width, c.Height, Panel, 12);
             c.Icon(ObsidianIcon.History, 28, 25, 26, Mint);
-            c.Text($"Sentinel Rewind   /   {snapshot.EndUtc:yyyy-MM-dd HH:mm:ss} UTC", 52, 25, 20, c.Width - 70, Ink, true);
+            c.Text($"Sentinel Rewind   /   {snapshot.EndUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} local", 52, 25, 20, c.Width - 70, Ink, true);
             int row = 0;
             foreach (var entry in snapshot.Events.TakeLast(5))
             {

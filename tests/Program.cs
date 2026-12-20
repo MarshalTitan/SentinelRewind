@@ -83,9 +83,9 @@ foreach (var paused in new[] { settings.Policy with { Recording = false }, setti
     Check(recorder.Freeze(now, 5, []).Events.Length == 0, "Honor collection preferences");
 }
 recorder.Configure(settings.Policy, now);
-Parallel.For(0, 20000, i => recorder.Receive(new(SignalSource.Hub, SignalKind.Warning, 0), now.AddSeconds(i % 3)));
+Parallel.For(0, Recorder.Capacity+5000, i => recorder.Receive(new(SignalSource.Hub, SignalKind.Warning, 0), now.AddSeconds(i % 3)));
 var full = recorder.Freeze(now.AddSeconds(3), 5, []);
-Check(full.Events.Length == Recorder.Capacity && full.Evictions == 20000 - Recorder.Capacity, "Bound parallel writers");
+Check(full.Events.Length == Recorder.Capacity && full.Evictions == 5000, "Bound parallel writers");
 Check(full.Warnings == Recorder.Capacity && full.Events.Select(e => e.Utc).SequenceEqual(full.Events.Select(e => e.Utc).Order()), "Chronological under contention");
 
 using (var buffer = new MemoryStream())
@@ -93,7 +93,7 @@ using (var buffer = new MemoryStream())
     Archive.Write(buffer, issue, null);
     buffer.Position = 0;
     using var archive = new ZipArchive(buffer);
-    Check(archive.Entries.Count == 3 && archive.GetEntry("timeline.png") == null, "No image without approval");
+    Check(archive.Entries.Count == 4 && archive.GetEntry("timeline.png") == null, "No image without approval");
     string Read(string file)
     {
         using var reader = new StreamReader(archive.GetEntry(file)!.Open());
@@ -128,5 +128,6 @@ using (var feature = Demo.Create(prefs))
     Check(prefs.CaptureMinutes == 10, "Reject unsupported command range");
     Check(feature.Capture() && feature.Summary().Length <= 160, "Safe standalone capture and summary");
 }
+GameplayTests.Run(Check);
 SentinelRewind.SurfaceTests.Run();
 Console.WriteLine($"Sentinel Rewind passed {checks} checks.");

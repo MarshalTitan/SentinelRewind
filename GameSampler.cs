@@ -1,0 +1,323 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.DutyState;
+using Dalamud.Plugin.Services;
+using Lumina.Excel.Sheets;
+using SentinelCore.Diagnostics;
+using NativeFramework=FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
+using ActionType=FFXIVClientStructs.FFXIV.Client.Game.ActionType;
+using ActionRow=Lumina.Excel.Sheets.Action;
+
+namespace SentinelRewind;
+
+internal sealed partial class Feature
+{
+    private readonly IGameGui? gui;
+    private readonly PanelStates panels=new();
+    private readonly IDataManager? data;
+    private readonly IDutyState? duty;
+    private readonly ActionBuffer actions=new();
+    private readonly ActionCapture? feed;
+    private readonly List<ActionNote> drained=new(ActionBuffer.Limit);
+    private readonly Aliases aliases=new();
+    private readonly Dictionary<(byte,uint),Ability> abilities=[];
+    private readonly Dictionary<uint,string> statusNames=[];
+    private readonly Dictionary<uint,int> statuses=[], currentStatuses=[];
+    private Area? area,priorZone;
+    private uint owner,job;
+    private uint selected;
+    private string? alias;
+    private Resources? vitals;
+    private Spot? location;
+    private float? distance;
+    private bool mounted,flying,jumping,dead,inCombat,warnedJump;
+    private long nextTrail,lastSample,lastMoved,nextStatus,nextVital;
+    private (uint Row,byte Type,long Start) selfCast,targetCast;
+
+    private unsafe RuntimeInfo Runtime()
+    {
+        string game="Unknown",version="Unknown";
+        try
+        {
+            if (pi!=null)
+            {
+                version=pi.GetDalamudVersion().Version.ToString();
+                var framework=NativeFramework.Instance();
+                if (framework!=null) game=framework->GameVersionString;
+            }
+        }
+        catch { }
+        return new(client?.ClientLanguage.ToString()??"Unknown",game,version,TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow),
+            feed?.Feed??ActionFeed.Sampled,feed?.Ground==true);
+    }
+
+    private void ResetSample()
+    {
+        actions.Bind(0,0);
+        selfCast=targetCast=default;
+        area=null;
+        previous=null;
+        location=null;
+        alias=null;
+        distance=null;
+        selected=job=0;
+        vitals=null;
+        nextSample=lastSample=lastMoved=movingUntil=nextTrail=nextStatus=nextVital=0;
+        statuses.Clear();
+        currentStatuses.Clear();
+        drained.Clear();
+    }
+
+    private static string Sheet(string? value,string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return fallback;
+        string text=value.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ').Trim();
+        return text.Length<=96?text:text[..96];
+    }
+
+    private Ability Skill(byte type,uint row)
+    {
+        if (abilities.TryGetValue((type,row),out var known)) return known;
+        if (abilities.Count>=2048) abilities.Clear();
+        Ability value=new(row,"Action",AbilityKind.Unknown,0,0);
+        try
+        {
+            if ((ActionType)type is ActionType.Action or ActionType.PvPAction && data?.GetExcelSheet<ActionRow>().GetRowOrDefault(row) is {} a)
+            {
+                var kind=a.ActionCategory.RowId switch
+                {
+                    1=>AbilityKind.AutoAttack,2=>AbilityKind.Spell,3=>AbilityKind.Weaponskill,
+                    4=>AbilityKind.Ability,6=>AbilityKind.Gathering,7=>AbilityKind.Craft,
+                    9 or 15=>AbilityKind.LimitBreak,_=>AbilityKind.Unknown
+                };
+                value=new(row,Sheet(a.Name.ExtractText(),"Action"),kind,a.Cast100ms*100,a.Recast100ms*100,
+                    a.IsPvP,a.CooldownGroup,a.AdditionalCooldownGroup);
+            }
+            else if ((ActionType)type==ActionType.CraftAction && data?.GetExcelSheet<CraftAction>().GetRowOrDefault(row) is {} craft)
+                value=new(row,Sheet(craft.Name.ExtractText(),"Craft action"),AbilityKind.Craft,0,0);
+            else if ((ActionType)type==ActionType.Item) value=new(row,"Item",AbilityKind.Item,0,0);
+        }
+        catch { }
+        return abilities[(type,row)]=value;
+    }
+
+    private void Record(Gameplay item,DateTime? utc=null) =>
+        History.Observe(new(utc??DateTime.UtcNow,SignalSource.Rewind,Observation:Observation.Gameplay,Game:item));
+
+    private void Mark(Moment what,Area? at=null)
+    {
+        if ((at??area) is {} zone)
+            Record(new(what,zone,Location:location,Vitals:vitals,Mounted:mounted,Flying:flying,InCombat:inCombat));
+    }
+
+    private void OnStarted(IDutyStateEventArgs e)=>MarkDuty(Moment.DutyStarted,e);
+    private void OnWipe(IDutyStateEventArgs e)=>MarkDuty(Moment.DutyWipe,e);
+    private void OnRestart(IDutyStateEventArgs e)=>MarkDuty(Moment.DutyRestarted,e);
+    private void OnComplete(IDutyStateEventArgs e)=>MarkDuty(Moment.DutyCompleted,e);
+
+    private void MarkDuty(Moment kind,IDutyStateEventArgs e)
+    {
+        if (disposed || !settings.Recording || !settings.MonitorGame || client?.IsLoggedIn!=true) return;
+        try
+        {
+            uint id=e.ContentFinderCondition.RowId;
+            if (area!=null && area.Duty==id) Mark(kind);
+            else
+            {
+                var zone=area??new Area(client.TerritoryType,"Loading",client.MapId,0,"","",0);
+                Mark(kind,zone with {Duty=id,DutyName=Sheet(e.ContentFinderCondition.ValueNullable?.Name.ExtractText(),"Duty")});
+            }
+        }
+        catch { Observe(Observation.GameUnavailable); }
+    }
+
+    private void DrainActions()
+    {
+        if (area==null) return;
+        int lost=actions.Drain(drained);
+        foreach (var item in drained)
+            Record(new(item.Event,area,item.Actor,item.Aim,Skill(item.Type,item.Row),
+                Effects:item.Totals,Location:location,Alias:item.Alias,
+                Distance:item.Alias!=null && item.Alias==alias?distance:null),item.Utc);
+        if (lost!=0) Record(new(Moment.ActionFeedOverflow,area,Dropped:lost));
+    }
+
+    private void Cast(IBattleChara actor,bool local,long now)
+    {
+        ref var last=ref (local?ref selfCast:ref targetCast);
+        uint row=actor.IsCasting?actor.CastActionId:0;
+        var role=local?Participant.Self:Participant.Target;
+        byte type=(byte)actor.CastActionType;
+        if (last.Row==row && (row==0 || type==last.Type)) return;
+        if (last.Row!=0)
+            Record(new(Moment.CastEnded,area!,role,Action:Skill(last.Type,last.Row),
+                CastMs:(int)Math.Clamp(now-last.Start,0,int.MaxValue),Location:location,Alias:local?null:alias));
+        last=(row,type,now);
+        if (row==0) return;
+        Aim aim=ActionBuffer.Destination((uint)actor.CastTargetObjectId,owner,selected);
+        Record(new(Moment.CastStarted,area!,role,aim,Skill(type,row),(int)(1000*actor.TotalCastTime),
+            Location:location,Alias:!local || aim==Aim.CurrentTarget?alias:null,Distance:distance));
+        if (local && (ActionType)type==ActionType.Action && row is 5 or 6)
+            Observe(row==5?Observation.TeleportCast:Observation.ReturnCast);
+    }
+
+    private void Statuses(IBattleChara player)
+    {
+        currentStatuses.Clear();
+        foreach (var status in player.StatusList)
+        {
+            uint id=status.StatusId;
+            if (id==0) continue;
+            int count=status.Param;
+            currentStatuses[id]=count;
+            bool known=statuses.TryGetValue(id,out int old);
+            if (known && count==old) continue;
+            if (!statusNames.TryGetValue(id,out var name))
+            {
+                if (statusNames.Count>=1024) statusNames.Clear();
+                statusNames[id]=name=Sheet(data?.GetExcelSheet<Status>().GetRowOrDefault(id)?.Name.ExtractText(),"Status");
+            }
+            float duration=Math.Abs(status.RemainingTime);
+            Record(new(known?Moment.StatusChanged:Moment.StatusGained,area!,StatusRow:id,Status:name,Parameter:count,
+                DurationSeconds:float.IsFinite(duration)?MathF.Round(duration,1):null));
+        }
+        foreach (uint id in statuses.Keys)
+            if (!currentStatuses.ContainsKey(id))
+                Record(new(Moment.StatusLost,area!,StatusRow:id,Status:statusNames.GetValueOrDefault(id,"Status")));
+        statuses.Clear();
+        foreach (var (key,value) in currentStatuses) statuses[key]=value;
+    }
+
+    // Read visibility only. No UI text, participant lists or addon values.
+    private void CheckPanel(DutyPanel panel,string name)
+    {
+        if (gui==null || area==null) return;
+        try
+        {
+            var addon=gui.GetAddonByName(name,1);
+            bool visible=!addon.IsNull && addon.IsVisible;
+            if (panels.Changed(panel,visible))
+                Record(new(Moment.DutyWindow,area,Panel:panel,Visible:visible));
+        }
+        catch { /* A missing addon must not interrupt action capture. */ }
+    }
+
+    private void Sample(long now)
+    {
+        var player=objects?.LocalPlayer;
+        if (player==null || player.EntityId==0 || client==null || condition==null ||
+            condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
+        {
+            if (area!=null) { DrainActions(); priorZone=area; ResetSample(); }
+            return;
+        }
+        // Actor IDs are scoped to the current instance. Preserve the preceding
+        // duty's trail across an ID change. Login and logout clear the journal.
+        if (owner!=0 && player.EntityId!=owner)
+        {
+            if (area!=null) { DrainActions(); priorZone=area; }
+            ResetSample();
+        }
+        owner=player.EntityId;
+        bool first=area==null;
+        uint territory=client.TerritoryType, map=client.MapId, dutyId=duty?.ContentFinderCondition.RowId??0;
+        uint jobId=player.ClassJob.RowId;
+        var prior=area??priorZone;
+        priorZone=null;
+        if (first || area!.Territory!=territory || area.Map!=map || area.Duty!=dutyId || jobId!=job || player.Level!=area.Level)
+        {
+            string zone=Sheet(data?.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText(),"Territory");
+            string dutyName=dutyId==0?"":Sheet(duty?.ContentFinderCondition.ValueNullable?.Name.ExtractText(),"Duty");
+            area=new(territory,zone,map,dutyId,dutyName,Sheet(player.ClassJob.ValueNullable?.Abbreviation.ExtractText(),"Job"),player.Level);
+            job=jobId;
+        }
+        var target=targets?.Target;
+        uint currentTarget=target?.EntityId??0;
+        var p=player.Position;
+        float travel=previous is {} old ? Vector3.Distance(p,old):0;
+        bool moved=float.IsFinite(travel) && travel>.05f;
+        location=settings.MonitorPositions?Spot.Read(p,player.Rotation):null;
+        float gap=target==null?float.NaN:Vector3.Distance(p,target.Position);
+        distance=float.IsFinite(gap)?MathF.Round(gap,1):null;
+        bool newTarget=currentTarget!=selected;
+        if (newTarget)
+        {
+            selected=currentTarget;
+            targetCast=default;
+            alias=selected==owner?"Self":aliases.Label(selected,target is IPlayerCharacter);
+        }
+        if (settings.MonitorCombat)
+        {
+            actions.Bind(owner,selected,alias);
+            DrainActions();
+        }
+        var resources=new Resources(player.CurrentHp,player.MaxHp,player.CurrentMp,player.MaxMp,player.CurrentCp,player.CurrentGp);
+        bool changed=vitals!=resources;
+        vitals=resources;
+        bool wasDead=dead,wasCombat=inCombat,wasMounted=mounted,wasJump=jumping;
+        dead=player.IsDead;
+        inCombat=condition[ConditionFlag.InCombat];
+        mounted=condition[ConditionFlag.Mounted];
+        flying=condition[ConditionFlag.InFlight];
+        jumping=condition[ConditionFlag.Jumping]||condition[ConditionFlag.Jumping61];
+        if (prior==null)
+        {
+            Mark(Moment.Session);
+            if (settings.MonitorCombat && (feed?.Feed!=ActionFeed.RequestsAndEffects || !feed.Ground))
+                Record(new(Moment.ActionFeedUnavailable,area!,Feed:feed?.Feed??ActionFeed.Sampled));
+        }
+        if (first || prior!.Territory!=territory || prior.Map!=map) Mark(Moment.Zone);
+        if (prior is {Duty:>0} && prior.Duty!=dutyId) Mark(Moment.DutyLeft,prior);
+        if (dutyId!=0 && prior?.Duty!=dutyId) Mark(Moment.DutyEntered);
+        if (prior!=null && prior.Job!=area!.Job) Mark(Moment.JobChanged);
+        if (wasDead!=dead && prior!=null) Mark(dead?Moment.Death:Moment.Revived);
+        if (wasCombat!=inCombat && !first) Mark(inCombat?Moment.CombatStarted:Moment.CombatEnded);
+        if (wasMounted!=mounted && !first) Mark(mounted?Moment.Mounted:Moment.Dismounted);
+        if (wasJump!=jumping && !first) Mark(jumping?Moment.Jumped:Moment.Landed);
+        CheckPanel(DutyPanel.AOZContentBriefing,nameof(DutyPanel.AOZContentBriefing));
+        CheckPanel(DutyPanel.AOZContentResult,nameof(DutyPanel.AOZContentResult));
+        CheckPanel(DutyPanel.ContentsFinderConfirm,nameof(DutyPanel.ContentsFinderConfirm));
+        if (newTarget)
+            Record(new(Moment.TargetChanged,area!,Aim:ActionBuffer.Destination(selected,owner,selected),
+                Location:location,Alias:alias,Distance:distance));
+        if (changed || now>=nextVital)
+        {
+            Mark(Moment.Vitals);
+            nextVital=now+10_000;
+        }
+        if (moved)
+        {
+            if (movingUntil==0) Mark(Moment.MovementStarted);
+            movingUntil=now+450;
+            lastMoved=now;
+        }
+        else if (movingUntil!=0 && now>=movingUntil)
+        {
+            Mark(Moment.MovementStopped);
+            movingUntil=0;
+        }
+        if (first || moved || !wasJump) { lastMoved=now; warnedJump=false; }
+        if (jumping && !warnedJump && now-lastMoved>1500)
+        {
+            Mark(Moment.JumpStalled);
+            warnedJump=true;
+        }
+        if (now>=nextTrail && location!=null && (moved || first))
+        {
+            float speed=lastSample>0 && now>lastSample?1000*travel/(now-lastSample):0;
+            Record(new(Moment.Position,area!,Location:location,Speed:float.IsFinite(speed)?MathF.Round(speed,1):null,
+                Mounted:mounted,Flying:flying,InCombat:inCombat,Distance:distance,Alias:alias));
+            nextTrail=now+500;
+        }
+        lastSample=now;
+        previous=p;
+        if (settings.MonitorCombat)
+        {
+            Cast(player,true,now);
+            if (target is IBattleChara victim && selected!=owner) Cast(victim,false,now);
+            if (now>=nextStatus) { nextStatus=now+250; Statuses(player); }
+        }
+    }
+}

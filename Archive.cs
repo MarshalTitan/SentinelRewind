@@ -11,6 +11,7 @@ internal static class Archive
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -37,6 +38,20 @@ internal static class Archive
                 ? FormattableString.Invariant($"{f.Count} frames   ·   {f.AverageMs:0.0} ms mean   ·   {f.PeakMs:0.0} ms peak   ·   {f.Hitches} at least 100 ms")
                 : "No completed frame samples",
         };
+        if (snapshot.Runtime is {} runtime)
+        {
+            lines.Insert(1,$"Game {runtime.GameVersion}   ·   Dalamud {runtime.DalamudVersion}   ·   {runtime.Language}   ·   local offset {runtime.UtcOffset} from UTC");
+            lines.Add($"Action feed {runtime.Feed}   ·   Ground requests {OnOff(runtime.GroundRequests)}");
+        }
+        if (snapshot.Events.LastOrDefault(e=>e.Game!=null).Game?.Area is {} last)
+            lines.Insert(2,$"Last location {last.Zone} #{last.Territory}   ·   map {last.Map}   ·   {last.Job} {last.Level}"+
+                (last.Duty>0?$"   ·   {last.DutyName} #{last.Duty}":""));
+        var stats=snapshot.Counts;
+        lines.Add($"Actions {OnOff(policy.MonitorCombat)}   ·   Coordinates {OnOff(policy.MonitorPositions)}   ·   Current settings apply to new events");
+        lines.Add($"Self   ·   {stats.Submitted} submitted   ·   {stats.Rejected} rejected   ·   {stats.Confirmed} confirmed effects");
+        lines.Add($"{stats.Incoming} incoming actions   ·   {stats.Deaths} deaths   ·   {stats.DutyStarts} duty starts   ·   {stats.Positions} positions");
+        lines.Add($"Dropped action observations {stats.Dropped}   ·   Requests and effects are independent observations.");
+        lines.Add("Check positions, areas, actions and timestamps before sharing. Player labels are session aliases.");
         foreach (var group in snapshot.Events.Where(e => e.Level != Severity.Info).GroupBy(e => (e.Level, e.Origin, e.Action)))
             lines.Add($"{group.Key.Level}   ·   {group.Key.Origin}   ·   {group.Key.Action}   × {group.Count()}");
         foreach (var d in snapshot.Dependencies)
@@ -46,8 +61,20 @@ internal static class Archive
         static string OnOff(bool value) => value ? "on" : "off";
     }
 
-    public static string Line(Entry entry) =>
-        $"{entry.Utc:HH:mm:ss.fff}   {entry.Level}   {entry.Origin}   {entry.Message}";
+    public static string Line(Entry entry, DateTime? endUtc=null)
+    {
+        string level=entry.Level switch
+        {
+            Severity.Error => "ERRO",
+            Severity.Warning => "WARN",
+            _ when entry.Game?.Event is Moment.Position or Moment.Vitals || entry.Observation==Observation.FrameSample => "DBUG",
+            _ => "INFO"
+        };
+        string relative=endUtc.HasValue
+            ? FormattableString.Invariant($"[{(entry.Utc-endUtc.Value).TotalSeconds:+0.0;-0.0;0.0}s] ")
+            : "";
+        return $"{entry.Utc.ToLocalTime():HH:mm:ss.fff} {level} {entry.Origin} {relative}{entry.Message}";
+    }
 
     // Call only after the user reviews the frozen snapshot. No config path or host metadata in the ZIP.
     public static string Save(string directory, Snapshot snapshot, byte[]? approvedTimelinePng)
@@ -73,8 +100,8 @@ internal static class Archive
         {
             foreach (var line in Overview(snapshot)) report.WriteLine(line);
             report.WriteLine();
-            report.WriteLine("Chronological timeline (UTC)");
-            foreach (var entry in snapshot.Events) report.WriteLine(Line(entry));
+            report.WriteLine("Chronological timeline (local time, relative to capture end)");
+            foreach (var entry in snapshot.Events) report.WriteLine(Line(entry,snapshot.EndUtc));
         }
         using (var stream = zip.CreateEntry("events.json").Open())
             JsonSerializer.Serialize(stream, snapshot.Events.Select(e => new
@@ -82,10 +109,15 @@ internal static class Archive
                 e.Utc, e.Level, e.Origin, e.Action, e.Number, e.Service,
                 Performance = e.Performance.Count > 0 ? e.Performance : (Frames?)null
             }), Json);
+        using (var stream = zip.CreateEntry("gameplay.json").Open())
+            JsonSerializer.Serialize(stream, snapshot.Events.Where(e => e.Game!=null).Select(e => new
+            {
+                e.Utc, RelativeSeconds = Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3), Data = e.Game
+            }), Json);
         using (var stream = zip.CreateEntry("diagnostics.json").Open())
             JsonSerializer.Serialize(stream, new
             {
-                Schema = 1,
+                Schema = 2, snapshot.Runtime, Gameplay = snapshot.Counts,
                 PluginVersion, CoreVersion, snapshot.EndUtc, snapshot.Minutes, snapshot.Policy,
                 snapshot.Dependencies, snapshot.Performance, snapshot.Warnings, snapshot.Errors, snapshot.Evictions,
                 Issues = snapshot.Events.Where(e => e.Level != Severity.Info)
