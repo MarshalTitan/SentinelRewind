@@ -46,9 +46,9 @@ internal readonly record struct Spot(float X, float Y, float Z, float Heading)
 }
 
 internal readonly record struct Resources(uint Hp, uint MaxHp, uint Mp, uint MaxMp, uint Cp, uint Gp);
-internal sealed record Area(uint Territory, string Zone, uint Map, uint Duty, string DutyName, string Job, byte Level);
+internal sealed record Area(uint Territory, string Zone, uint Map, uint Duty, string DutyName, string Job, byte Level, uint JobRow=0);
 internal readonly record struct Ability(uint Row, string Name, AbilityKind Kind, int BaseCastMs, int BaseRecastMs,
-    bool? IsPvP=null, byte? CooldownGroup=null, byte? AdditionalCooldownGroup=null);
+    bool? IsPvP=null, byte? CooldownGroup=null, byte? AdditionalCooldownGroup=null, uint? IconRow=null);
 internal readonly record struct EffectTotals(int Targets, long Damage, long Healing, int Hits, int AppliedStatuses)
 {
     // The extended value flag adds the high byte on large damage and heals.
@@ -67,8 +67,10 @@ internal sealed record Gameplay(Moment Event, Area Area, Participant Actor=Parti
     Resources? Vitals=null, uint? StatusRow=null, string? Status=null, int? Parameter=null,
     float? DurationSeconds=null, float? Speed=null, bool? Mounted=null, bool? Flying=null,
     bool? InCombat=null, int? Dropped=null, ActionFeed? Feed=null, string? Alias=null, float? Distance=null,
-    DutyPanel? Panel=null, bool? Visible=null)
+    DutyPanel? Panel=null, bool? Visible=null, uint? MountRow=null, EffectTotals? Received=null,
+    int? LatencyMs=null, bool? MovedDuringCast=null, int? ExpectedMs=null, bool? Hostile=null)
 {
+    [JsonIgnore] public bool EarlyEnd => Event==Moment.CastEnded && ExpectedMs is > 350 && CastMs+350<ExpectedMs;
     [JsonIgnore] public bool IsAction => Event is Moment.CastStarted or Moment.CastEnded or
         Moment.RequestAccepted or Moment.RequestRejected or Moment.ActionEffect;
     [JsonIgnore] public bool IsMovement => Event is Moment.Position or Moment.MovementStarted or Moment.MovementStopped
@@ -96,6 +98,11 @@ internal sealed record Gameplay(Moment Event, Area Area, Participant Actor=Parti
                     line+=" · instant base cast";
                 if (Distance.HasValue) line+=$" · {Distance:0.0}y";
                 if (CastMs is {} ms) line+=$" · {ms} ms";
+                if (LatencyMs is {} delay) line+=$" · response {delay} ms";
+                if (EarlyEnd) line+=" · early end, possible interruption";
+                if (MovedDuringCast==true) line+=" · movement observed";
+                if (Received is { Damage:>0 } hit) line+=$" · {hit.Damage:N0} to self";
+                if (Received is { Healing:>0 } heal) line+=$" · {heal.Healing:N0} healing to self";
                 if (Effects is {} results)
                 {
                     if (results.Damage!=0) line+=$" · {results.Damage:N0} damage";
@@ -123,7 +130,8 @@ internal sealed record Gameplay(Moment Event, Area Area, Participant Actor=Parti
 }
 
 internal readonly record struct ActionNote(DateTime Utc, Moment Event, Participant Actor, Aim Aim,
-    byte Type, uint Row, EffectTotals? Totals=null, string? Alias=null);
+    byte Type, uint Row, EffectTotals? Totals=null, string? Alias=null, EffectTotals? Received=null,
+    ushort Sequence=0, long Tick=0);
 
 // Never touch sheets, UI or the recorder lock from a game callback. Drop
 // excess observations instead of letting a burst grow memory unboundedly.

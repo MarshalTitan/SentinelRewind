@@ -13,30 +13,35 @@ public sealed class Settings : SentinelPreferences
     public bool MonitorSignals { get; set; } = true;
     public bool MonitorPositions { get; set; } = true;
     public bool MonitorCombat { get; set; } = true;
+    public bool MonitorLatency { get; set; } = true;
+    public int IncidentMask { get; set; } = (int)Incident.All;
     public bool MonitorFrames { get; set; } = true;
     public bool MonitorDependencies { get; set; } = true;
 
     internal static readonly int[] Durations = [1, 5, 10, 15, 30];
     internal void Normalize()
     {
+        IncidentMask &= (int)Incident.All;
         if (!Durations.Contains(RetentionMinutes)) RetentionMinutes = 30;
         if (!Durations.Contains(CaptureMinutes)) CaptureMinutes = 5;
         CaptureMinutes = Math.Min(RetentionMinutes, CaptureMinutes);
     }
 
     // Never serialize the whole configuration into an export.
-    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat);
+    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat, MonitorLatency, (Incident)IncidentMask);
 }
 
 internal readonly record struct Policy(int RetentionMinutes, bool Recording, bool MonitorGame,
-    bool MonitorSignals, bool MonitorFrames, bool MonitorDependencies, bool MonitorPositions=true, bool MonitorCombat=true);
+    bool MonitorSignals, bool MonitorFrames, bool MonitorDependencies, bool MonitorPositions=true, bool MonitorCombat=true,
+    bool MonitorLatency=true, Incident IncidentMask=Incident.All);
 
 internal enum Service
 {
     SentinelRewind, SentinelHub, SRankSentinel, SentinelTrain, SentinelLeves, SentinelScheduler,
     SentinelRelay, ClassySentinel, SentinelHUD, SentinelProfiles, SentinelDuo, SentinelGoals,
     SentinelInventory, vnavmesh, Lifestream, SonarPlugin, HuntAlerts, Splatoon,
-    SentinelSpoils, SentinelFarms, SentinelReset, SentinelAzure, SentinelWorkshop, BossMod, BossModReborn, RotationSolver, WrathCombo, AutoDuty, Questionable
+    SentinelSpoils, SentinelFarms, SentinelReset, SentinelAzure, SentinelWorkshop, BossMod, BossModReborn, RotationSolver, WrathCombo, AutoDuty, Questionable,
+    SentinelRoster, SentinelExchange, SentinelGlamour, SentinelAtlas, PvPSentinel
 }
 
 internal enum Availability { Unknown, Missing, Disabled, Loaded }
@@ -122,19 +127,20 @@ internal struct Frames
 // Gameplay labels come from game sheets or generated session aliases. Never use actor names.
 internal readonly record struct Entry(
     DateTime Utc, SignalSource Source, SignalKind? Kind = null, int? Number = null,
-    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null)
+    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None)
 {
     public Severity Level => Observation switch
     {
         Observation.Gameplay when Game?.Event is Moment.ActionFeedOverflow or Moment.ActionFeedUnavailable
             or Moment.Death or Moment.DutyWipe or Moment.JumpStalled => Severity.Warning,
+        Observation.Gameplay when Game?.EarlyEnd==true || Bookmark!=Incident.None => Severity.Warning,
         Observation.DependencyLost or Observation.FrameHitch or Observation.InventoryUnavailable or
             Observation.GameUnavailable => Severity.Warning,
         _ => Kind switch
         {
-            SignalKind.Error or SignalKind.TravelFailed or SignalKind.TeleportFailed or SignalKind.NavigationFailed
+            SignalKind.WorkflowFailed or SignalKind.UnexpectedStop or SignalKind.ActionFailed or SignalKind.Error or SignalKind.TravelFailed or SignalKind.TeleportFailed or SignalKind.NavigationFailed
                 or SignalKind.ControllerFailed or SignalKind.DependencyFailed or SignalKind.TagFailed => Severity.Error,
-            SignalKind.Warning or SignalKind.Rejected or SignalKind.DependencyLost or SignalKind.Stuck
+            SignalKind.Interrupted or SignalKind.Warning or SignalKind.Rejected or SignalKind.DependencyLost or SignalKind.Stuck
                 or SignalKind.TimedOut or SignalKind.SlowFrame => Severity.Warning,
             _ => Severity.Info
         }
@@ -207,7 +213,9 @@ internal sealed class Recorder
     private readonly Queue<Entry> events = new(Capacity);
     private Policy policy;
     private long evictions;
-    private int warnings, errors;
+    private int warnings, errors, incidentCount;
+    private readonly IncidentDetector detector=new();
+    private Incident latest;
     private DateTime last;
     private readonly Lock gate = new();
 
@@ -222,6 +230,7 @@ internal sealed class Recorder
     private void Remove()
     {
         var previous = events.Dequeue();
+        if (previous.Bookmark!=Incident.None && --incidentCount==0) latest=Incident.None;
         if (previous.Level == Severity.Warning) warnings--;
         if (previous.Level == Severity.Error) errors--;
     }
@@ -230,6 +239,7 @@ internal sealed class Recorder
     {
         lock (gate)
         {
+            detector.Reset();
             policy = value;
             Advance(utc);
         }
@@ -241,7 +251,9 @@ internal sealed class Recorder
         {
             events.Clear();
             last = default;
-            warnings = errors = 0;
+            warnings = errors = incidentCount = 0;
+            latest=Incident.None;
+            detector.Reset();
             evictions = 0;
         }
     }
@@ -255,7 +267,8 @@ internal sealed class Recorder
         lock (gate)
         {
             Advance(now);
-            return $"{Issues(warnings, errors)}\n{(policy.Recording ? "Recording" : "Paused")}   ·   {policy.RetentionMinutes} min";
+            var notes=incidentCount==0?"No bookmarks":$"{incidentCount} marked · {latest}";
+            return $"{(policy.Recording ? "Recording" : "Paused")} · {notes}\n{Issues(warnings, errors)}";
         }
     }
 
@@ -292,6 +305,8 @@ internal sealed class Recorder
             };
             if (enabled)
             {
+                if (!policy.MonitorLatency && entry.Game is { LatencyMs:not null } measured)
+                    entry=entry with {Game=measured with {LatencyMs=null}};
                 if (!policy.MonitorPositions && entry.Game is { Location:not null } game)
                     entry=entry with {Game=game with {Location=null}};
                 Add(entry);
@@ -304,7 +319,11 @@ internal sealed class Recorder
         if (!policy.Recording) return;
         var stamp = Advance(entry.Utc);
         if (events.Count == Capacity) { Remove(); evictions++; }
-        events.Enqueue(entry with { Utc = stamp });
+        entry=entry with {Utc=stamp};
+        var incident=detector.Check(entry)&policy.IncidentMask;
+        if (incident!=Incident.None) { incidentCount++; latest=incident; }
+        entry=entry with {Bookmark=incident};
+        events.Enqueue(entry);
         if (entry.Level == Severity.Warning) warnings++;
         if (entry.Level == Severity.Error) errors++;
     }

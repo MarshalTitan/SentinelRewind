@@ -34,7 +34,18 @@ internal sealed partial class Feature
     private float? distance;
     private bool mounted,flying,jumping,dead,inCombat,warnedJump;
     private long nextTrail,lastSample,lastMoved,nextStatus,nextVital;
-    private (uint Row,byte Type,long Start) selfCast,targetCast;
+    private (uint Row,byte Type,long Start,int Expected,bool Hostile) selfCast,targetCast;
+    private readonly ResponseClock response=new();
+    private bool movedWhileCasting;
+    private uint? activeMount;
+
+    // Only the local mount sheet id is retained. Passenger and actor identifiers stay outside the recorder.
+    private static unsafe uint? LocalMount(IPlayerCharacter local)
+    {
+        if (local.Address==0) return null;
+        var id=((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)local.Address)->Mount.MountId;
+        return id>0?(uint)id:null;
+    }
 
     private unsafe RuntimeInfo Runtime()
     {
@@ -57,6 +68,9 @@ internal sealed partial class Feature
     {
         actions.Bind(0,0);
         selfCast=targetCast=default;
+        movedWhileCasting=false;
+        activeMount=null;
+        response.Reset();
         area=null;
         previous=null;
         location=null;
@@ -93,11 +107,16 @@ internal sealed partial class Feature
                     9 or 15=>AbilityKind.LimitBreak,_=>AbilityKind.Unknown
                 };
                 value=new(row,Sheet(a.Name.ExtractText(),"Action"),kind,a.Cast100ms*100,a.Recast100ms*100,
-                    a.IsPvP,a.CooldownGroup,a.AdditionalCooldownGroup);
+                    a.IsPvP,a.CooldownGroup,a.AdditionalCooldownGroup,(uint)a.Icon);
             }
             else if ((ActionType)type==ActionType.CraftAction && data?.GetExcelSheet<CraftAction>().GetRowOrDefault(row) is {} craft)
-                value=new(row,Sheet(craft.Name.ExtractText(),"Craft action"),AbilityKind.Craft,0,0);
-            else if ((ActionType)type==ActionType.Item) value=new(row,"Item",AbilityKind.Item,0,0);
+                value=new(row,Sheet(craft.Name.ExtractText(),"Craft action"),AbilityKind.Craft,0,0,IconRow:(uint)craft.Icon);
+            else if ((ActionType)type==ActionType.Item)
+            {
+                uint normal=row is >=1000000 and <2000000 ? row-1000000 : row;
+                var item=data?.GetExcelSheet<Item>().GetRowOrDefault(normal);
+                value=new(row,Sheet(item?.Name.ExtractText(),"Item"),AbilityKind.Item,0,0,IconRow:(uint?)item?.Icon);
+            }
         }
         catch { }
         return abilities[(type,row)]=value;
@@ -109,7 +128,8 @@ internal sealed partial class Feature
     private void Mark(Moment what,Area? at=null)
     {
         if ((at??area) is {} zone)
-            Record(new(what,zone,Location:location,Vitals:vitals,Mounted:mounted,Flying:flying,InCombat:inCombat));
+            Record(new(what,zone,Location:location,Vitals:vitals,Mounted:mounted,Flying:flying,InCombat:inCombat,
+                MountRow:what is Moment.Mounted or Moment.Dismounted?activeMount:null));
     }
 
     private void OnStarted(IDutyStateEventArgs e)=>MarkDuty(Moment.DutyStarted,e);
@@ -138,9 +158,13 @@ internal sealed partial class Feature
         if (area==null) return;
         int lost=actions.Drain(drained);
         foreach (var item in drained)
-            Record(new(item.Event,area,item.Actor,item.Aim,Skill(item.Type,item.Row),
+        {
+            var skill=Skill(item.Type,item.Row);
+            var latency=settings.MonitorLatency?response.Sample(item,skill):null;
+            Record(new(item.Event,area,item.Actor,item.Aim,skill,Received:item.Received,LatencyMs:latency,
                 Effects:item.Totals,Location:location,Alias:item.Alias,
                 Distance:item.Alias!=null && item.Alias==alias?distance:null),item.Utc);
+        }
         if (lost!=0) Record(new(Moment.ActionFeedOverflow,area,Dropped:lost));
     }
 
@@ -153,12 +177,15 @@ internal sealed partial class Feature
         if (last.Row==row && (row==0 || type==last.Type)) return;
         if (last.Row!=0)
             Record(new(Moment.CastEnded,area!,role,Action:Skill(last.Type,last.Row),
-                CastMs:(int)Math.Clamp(now-last.Start,0,int.MaxValue),Location:location,Alias:local?null:alias));
-        last=(row,type,now);
+                CastMs:(int)Math.Clamp(now-last.Start,0,int.MaxValue),Location:location,Alias:local?null:alias,
+                MovedDuringCast:local?movedWhileCasting:null,ExpectedMs:last.Expected,Hostile:last.Hostile));
+        if (local) movedWhileCasting=false;
+        bool hostile=!local && (actor.StatusFlags&Dalamud.Game.ClientState.Objects.Enums.StatusFlags.Hostile)!=0;
+        last=(row,type,now,(int)(1000*actor.TotalCastTime),hostile);
         if (row==0) return;
         Aim aim=ActionBuffer.Destination((uint)actor.CastTargetObjectId,owner,selected);
         Record(new(Moment.CastStarted,area!,role,aim,Skill(type,row),(int)(1000*actor.TotalCastTime),
-            Location:location,Alias:!local || aim==Aim.CurrentTarget?alias:null,Distance:distance));
+            Location:location,Alias:!local || aim==Aim.CurrentTarget?alias:null,Distance:distance,Hostile:hostile));
         if (local && (ActionType)type==ActionType.Action && row is 5 or 6)
             Observe(row==5?Observation.TeleportCast:Observation.ReturnCast);
     }
@@ -230,7 +257,7 @@ internal sealed partial class Feature
         {
             string zone=Sheet(data?.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText(),"Territory");
             string dutyName=dutyId==0?"":Sheet(duty?.ContentFinderCondition.ValueNullable?.Name.ExtractText(),"Duty");
-            area=new(territory,zone,map,dutyId,dutyName,Sheet(player.ClassJob.ValueNullable?.Abbreviation.ExtractText(),"Job"),player.Level);
+            area=new(territory,zone,map,dutyId,dutyName,Sheet(player.ClassJob.ValueNullable?.Abbreviation.ExtractText(),"Job"),player.Level,jobId);
             job=jobId;
         }
         var target=targets?.Target;
@@ -274,7 +301,9 @@ internal sealed partial class Feature
         if (prior!=null && prior.Job!=area!.Job) Mark(Moment.JobChanged);
         if (wasDead!=dead && prior!=null) Mark(dead?Moment.Death:Moment.Revived);
         if (wasCombat!=inCombat && !first) Mark(inCombat?Moment.CombatStarted:Moment.CombatEnded);
-        if (wasMounted!=mounted && !first) Mark(mounted?Moment.Mounted:Moment.Dismounted);
+        if (mounted && (first || !wasMounted || activeMount==null)) activeMount=LocalMount(player);
+        if (wasMounted!=mounted && !first || mounted && first) Mark(mounted?Moment.Mounted:Moment.Dismounted);
+        if (!mounted) activeMount=null;
         if (wasJump!=jumping && !first) Mark(jumping?Moment.Jumped:Moment.Landed);
         CheckPanel(DutyPanel.AOZContentBriefing,nameof(DutyPanel.AOZContentBriefing));
         CheckPanel(DutyPanel.AOZContentResult,nameof(DutyPanel.AOZContentResult));
@@ -315,6 +344,7 @@ internal sealed partial class Feature
         previous=p;
         if (settings.MonitorCombat)
         {
+            if (selfCast.Row!=0 && moved) movedWhileCasting=true;
             Cast(player,true,now);
             if (target is IBattleChara victim && selected!=owner) Cast(victim,false,now);
             if (now>=nextStatus) { nextStatus=now+250; Statuses(player); }

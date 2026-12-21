@@ -27,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
             host = new SentinelHost(pi, commands, "SentinelRewind", "Sentinel Rewind", "/srewind",
                 settings, Save, feature.Pages, feature.Draw, feature.ExtraDraw, feature.Command,
                 feature.Summary, feature.Capture);
+            feature.ConnectFocus(host.Reveal);
         }
         catch { feature.Dispose(); throw; }
     }

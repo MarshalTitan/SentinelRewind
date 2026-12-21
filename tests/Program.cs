@@ -129,5 +129,6 @@ using (var feature = Demo.Create(prefs))
     Check(feature.Capture() && feature.Summary().Length <= 160, "Safe standalone capture and summary");
 }
 GameplayTests.Run(Check);
+ReviewTests.Run(Check);
 SentinelRewind.SurfaceTests.Run();
 Console.WriteLine($"Sentinel Rewind passed {checks} checks.");

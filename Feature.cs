@@ -20,6 +20,8 @@ internal sealed partial class Feature : IDisposable
     private readonly ITextureProvider? textures;
     private readonly ITextureReadbackProvider? readback;
     private readonly IDisposable? subscription;
+    private readonly GameIcons? icons;
+    private Action? unregisterFocus;
     private volatile bool disposed;
     private volatile bool dependenciesDirty = true;
     private long nextDependencyCheck, nextSample, nextFrames, nextSummary;
@@ -60,6 +62,7 @@ internal sealed partial class Feature : IDisposable
         this.textures = textures;
         this.readback = readback;
         this.data=data;
+        if (textures!=null && data!=null) icons=new GameIcons(textures,data);
         this.duty=duty;
         this.gui=gui;
         settings.Normalize();
@@ -88,9 +91,28 @@ internal sealed partial class Feature : IDisposable
         if (framework != null) framework.Update += Update;
     }
 
+    public void ConnectFocus(Action reveal)
+    {
+        if (pi==null || unregisterFocus!=null) return;
+        try
+        {
+            var endpoint=pi.GetIpcProvider<long,bool>("SentinelRewind.Focus.v1");
+            endpoint.RegisterFunc(utc=>
+            {
+                if (disposed || framework is {IsInFrameworkUpdateThread:false} || !Focus(utc)) return false;
+                reveal();
+                return true;
+            });
+            unregisterFocus=endpoint.UnregisterFunc;
+        }
+        catch { /* Local review remains available when IPC registration fails. */ }
+    }
+
     public void Dispose()
     {
         disposed = true;
+        try { unregisterFocus?.Invoke(); } catch { }
+        unregisterFocus=null;
         if (framework != null) framework.Update -= Update;
         if (pi != null) pi.ActivePluginsChanged -= Changed;
         if (condition != null) condition.ConditionChange -= Condition;
@@ -167,6 +189,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Discard()
     {
+        if (showFrozen) ReviewLive();
         frozen = null;
         overview = [];
         exportedDirectory = null;
@@ -221,8 +244,10 @@ internal sealed partial class Feature : IDisposable
         {
             actions.Bind(0,0);
             selfCast=targetCast=default;
+            movedWhileCasting=false;
             statuses.Clear();
         }
+        response.Reset();
         if (!settings.MonitorPositions) location=null;
         if (!settings.Recording || !settings.MonitorFrames) frames = default;
         if (!settings.MonitorDependencies) Dependencies = [];
@@ -240,8 +265,8 @@ internal sealed partial class Feature : IDisposable
         panels.Clear();
         ResetSample();
         frames = default;
-        timeline = null;
-        visible = [];
+        ReviewLive();
+        filter=Lane.All;
         Discard();
         nextTimeline = nextSummary = 0;
         summary = History.Summary(DateTime.UtcNow);

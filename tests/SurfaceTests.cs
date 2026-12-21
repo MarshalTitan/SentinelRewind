@@ -20,6 +20,7 @@ internal static class SurfaceTests
             if (!io.Fonts.Build()) throw new InvalidOperationException("Font build");
             var options = new Settings();
             using var feature = Demo.Create(options);
+            ReviewTests.Populate(feature);
             using var panel = new SentinelPanel(options, "Sentinel Rewind", feature.Pages, () => { }, feature.Draw) { Open = true };
             foreach (var (width, height, scale) in new[] { (1920, 1080, 1f), (2560, 1440, 1.25f), (3840, 2160, 2f) })
             foreach (var theme in new[] { 2, 1, 3, 4, 0, 2 })
@@ -34,9 +35,10 @@ internal static class SurfaceTests
                 options.Theme = Math.Min(2,theme);
                 using var preview = theme is 0 or 3 or 4 ? Appearance.Preview(ThemeSpec.BuiltIns[theme]) : default;
                 panel.Open = true;
-                for (int page = 0; page <= feature.Pages.Length + 1; page++)
+                foreach (var page in new[] { -2, -1, 0, 1, 2, 3, 4, 5 })
                 {
-                    options.Page = Math.Min(page, feature.Pages.Length);
+                    options.Page = Math.Clamp(page,0,feature.Pages.Length);
+                    feature.Mode=page switch { -2=>ReviewMode.Raw,-1=>ReviewMode.Detailed,_=>ReviewMode.Visual };
                     options.Minimized = page > feature.Pages.Length;
                     for (int pass = 0; pass < 2; pass++)
                     {

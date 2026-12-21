@@ -47,6 +47,7 @@ internal static class Archive
             lines.Insert(2,$"Last location {last.Zone} #{last.Territory}   ·   map {last.Map}   ·   {last.Job} {last.Level}"+
                 (last.Duty>0?$"   ·   {last.DutyName} #{last.Duty}":""));
         var stats=snapshot.Counts;
+        lines.Add($"Bookmarks {snapshot.Events.Count(e=>e.Bookmark!=Incident.None)}   ·   Instant action responses {snapshot.Events.Count(e=>e.Game?.LatencyMs!=null)}");
         lines.Add($"Actions {OnOff(policy.MonitorCombat)}   ·   Coordinates {OnOff(policy.MonitorPositions)}   ·   Current settings apply to new events");
         lines.Add($"Self   ·   {stats.Submitted} submitted   ·   {stats.Rejected} rejected   ·   {stats.Confirmed} confirmed effects");
         lines.Add($"{stats.Incoming} incoming actions   ·   {stats.Deaths} deaths   ·   {stats.DutyStarts} duty starts   ·   {stats.Positions} positions");
@@ -73,7 +74,8 @@ internal static class Archive
         string relative=endUtc.HasValue
             ? FormattableString.Invariant($"[{(entry.Utc-endUtc.Value).TotalSeconds:+0.0;-0.0;0.0}s] ")
             : "";
-        return $"{entry.Utc.ToLocalTime():HH:mm:ss.fff} {level} {entry.Origin} {relative}{entry.Message}";
+        return $"{entry.Utc.ToLocalTime():HH:mm:ss.fff} {level} {entry.Origin} {relative}{entry.Message}" +
+            (entry.Bookmark==Incident.None?"":$"   ·   Bookmark {entry.Bookmark}");
     }
 
     // Call only after the user reviews the frozen snapshot. No config path or host metadata in the ZIP.
@@ -106,7 +108,7 @@ internal static class Archive
         using (var stream = zip.CreateEntry("events.json").Open())
             JsonSerializer.Serialize(stream, snapshot.Events.Select(e => new
             {
-                e.Utc, e.Level, e.Origin, e.Action, e.Number, e.Service,
+                e.Utc, e.Level, e.Origin, e.Action, e.Number, e.Service, e.Bookmark, LatencyMs=e.Game?.LatencyMs,
                 Performance = e.Performance.Count > 0 ? e.Performance : (Frames?)null
             }), Json);
         using (var stream = zip.CreateEntry("gameplay.json").Open())
@@ -117,11 +119,17 @@ internal static class Archive
         using (var stream = zip.CreateEntry("diagnostics.json").Open())
             JsonSerializer.Serialize(stream, new
             {
-                Schema = 2, snapshot.Runtime, Gameplay = snapshot.Counts,
+                Schema = 3, snapshot.Runtime, Gameplay = snapshot.Counts,
                 PluginVersion, CoreVersion, snapshot.EndUtc, snapshot.Minutes, snapshot.Policy,
                 snapshot.Dependencies, snapshot.Performance, snapshot.Warnings, snapshot.Errors, snapshot.Evictions,
                 Issues = snapshot.Events.Where(e => e.Level != Severity.Info)
                     .GroupBy(e => new { e.Level, e.Origin, e.Action }).Select(g => new { g.Key, Count = g.Count() }),
+                Bookmarks = snapshot.Events.Where(e=>e.Bookmark!=Incident.None).Select(e=>new
+                {
+                    Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3), e.Source, e.Bookmark, e.Action
+                }),
+                Workflow = snapshot.Events.Where(e=>e.Source!=SentinelCore.Diagnostics.SignalSource.Rewind)
+                    .Select(e=>new { Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Source,e.Kind,e.Level,e.Number }),
                 IncludesTimelineImage = approvedTimelinePng != null
             }, Json);
         if (approvedTimelinePng != null)
