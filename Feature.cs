@@ -247,6 +247,7 @@ internal sealed partial class Feature : IDisposable
             movedWhileCasting=false;
             statuses.Clear();
         }
+        nearby.Clear();
         response.Reset();
         if (!settings.MonitorPositions) location=null;
         if (!settings.Recording || !settings.MonitorFrames) frames = default;

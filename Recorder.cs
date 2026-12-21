@@ -13,6 +13,7 @@ public sealed class Settings : SentinelPreferences
     public bool MonitorSignals { get; set; } = true;
     public bool MonitorPositions { get; set; } = true;
     public bool MonitorCombat { get; set; } = true;
+    public bool MonitorEnemies { get; set; } = true;
     public bool MonitorLatency { get; set; } = true;
     public int IncidentMask { get; set; } = (int)Incident.All;
     public bool MonitorFrames { get; set; } = true;
@@ -28,12 +29,12 @@ public sealed class Settings : SentinelPreferences
     }
 
     // Never serialize the whole configuration into an export.
-    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat, MonitorLatency, (Incident)IncidentMask);
+    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat, MonitorLatency, (Incident)IncidentMask, MonitorEnemies);
 }
 
 internal readonly record struct Policy(int RetentionMinutes, bool Recording, bool MonitorGame,
     bool MonitorSignals, bool MonitorFrames, bool MonitorDependencies, bool MonitorPositions=true, bool MonitorCombat=true,
-    bool MonitorLatency=true, Incident IncidentMask=Incident.All);
+    bool MonitorLatency=true, Incident IncidentMask=Incident.All, bool MonitorEnemies=true);
 
 internal enum Service
 {
@@ -153,6 +154,7 @@ internal readonly record struct Entry(
         {
             Participant.Target => item.Alias??"Target",
             Participant.Other => "Incoming",
+            Participant.Enemy => item.Alias??"Enemy",
             _ => item.IsAction?"Self":item.IsMovement?"Movement":"Game"
         },
         SignalSource.Rewind when Observation is Observation.FrameHitch or Observation.FrameSample => "Framework",
@@ -297,6 +299,7 @@ internal sealed class Recorder
             {
                 Observation.Gameplay when entry.Game==null => false,
                 Observation.Gameplay when entry.Game is { Event:Moment.Position } => policy.MonitorGame && policy.MonitorPositions,
+                Observation.Gameplay when entry.Game?.Actor==Participant.Enemy => policy.MonitorGame && policy.MonitorCombat && policy.MonitorEnemies,
                 Observation.Gameplay when entry.Game is { IsAction:true } or { StatusRow:not null } or { Event:Moment.ActionFeedOverflow or Moment.ActionFeedUnavailable } => policy.MonitorGame && policy.MonitorCombat,
                 Observation.FrameSample or Observation.FrameHitch => policy.MonitorFrames,
                 Observation.DependencyChanged or Observation.DependencyLoaded or Observation.DependencyLost

@@ -54,6 +54,16 @@ internal static class ReviewTests
             "Clamp panning at start");
         assert(SpanUtc.Of(snapshot,1800,time).End==snapshot.EndUtc,"Clamp panning at end");
 
+        assert(CastState.Remaining(3,2)==1000 && CastState.Remaining(3,float.NaN)==0 &&
+            CastState.Remaining(3,4)==0,"Compute remaining time without extrapolating partial bars");
+        var enemy=new Recorder();
+        enemy.Configure(config.Policy with {MonitorEnemies=false},now);
+        enemy.Observe(At(now,interrupted with { Actor=Participant.Enemy }));
+        enemy.Observe(At(now,interrupted));
+        assert(enemy.Freeze(now,1,[]).Events.Single().Game?.Actor==Participant.Target,"Nearby NPC preference preserves targeted casts");
+        enemy.Configure(config.Policy,now);
+        enemy.Observe(At(now,interrupted with { Actor=Participant.Enemy }));
+        assert(enemy.Freeze(now,1,[]).Events.Last().Game?.Actor==Participant.Enemy,"Sample additional hostile NPC bars");
         var clock=new ResponseClock();
         var request=new ActionNote(now,Moment.RequestAccepted,Participant.Self,Aim.Self,1,23,Sequence:22,Tick:800);
         var reply=request with {Event=Moment.ActionEffect,Tick=1040};

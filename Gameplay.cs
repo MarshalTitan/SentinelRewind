@@ -27,7 +27,17 @@ internal sealed class PanelStates
     internal void Clear() => visible=0;
 }
 
-internal enum Participant { None, Self, Target, Other }
+internal enum Participant { None, Self, Target, Other, Enemy }
+// Compare the elapsed observation to the time still on the bar at first sight.
+// An already half-finished cast should never be mistaken for an interruption.
+internal readonly record struct CastState(uint Row,byte Type,long Start,int Expected,bool Hostile)
+{
+    internal static int Remaining(float total,float current)
+    {
+        if (!float.IsFinite(total) || !float.IsFinite(current) || current<0 || current>total || total>600) return 0;
+        return (int)Math.Round(1000d*(total-current));
+    }
+}
 internal enum Aim { None, Self, CurrentTarget, Other, Ground }
 internal enum AbilityKind { Unknown, AutoAttack, Spell, Weaponskill, Ability, Craft, Gathering, Item, LimitBreak }
 internal enum ActionFeed { Sampled, Requests, Effects, RequestsAndEffects }

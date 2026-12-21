@@ -164,7 +164,7 @@ internal sealed partial class Feature
             bool on=key==Lane.All?filter==Lane.All:(filter&key)!=0;
             if (on) c.Fill(x,top,chip-5,34,Mint,8,.15f);
             c.Text(label,x+3,top+17,17,chip-11,on?Mint:Silver,on,.5f);
-            if (c.Hit("lane-"+i,x,top,chip-5,34,key==Lane.Enemy?"Hostile current target casts":null))
+            if (c.Hit("lane-"+i,x,top,chip-5,34,key==Lane.Enemy?"Hostile target and nearby enemy cast bars":null))
             {
                 filter=key==Lane.All?Lane.All:filter^key;
                 currentPage=0;
@@ -310,7 +310,7 @@ internal sealed partial class Feature
         string health=stats is {} v?$"HP {v.Hp:N0}/{v.MaxHp:N0}   ·   MP {v.Mp:N0}/{v.MaxMp:N0}":"No vitals observed";
         string context=item.Game switch
         {
-            {Event:Moment.CastEnded} cast=>$"Cast {cast.CastMs} / {cast.ExpectedMs} ms   ·   "+
+            {Event:Moment.CastEnded} cast=>$"Observed {cast.CastMs} ms · expected {cast.ExpectedMs} ms   ·   "+
                 (cast.MovedDuringCast==true?"Movement observed   ·   ":"")+(cast.EarlyEnd?"Possible interruption":"End observed"),
             {Event:Moment.CastStarted} cast=>$"Expected cast {cast.CastMs} ms   ·   {cast.Area.Zone}",
             {Received:{} hit}=>$"Received {hit.Damage:N0} damage   ·   {hit.Healing:N0} healing   ·   {hit.Hits} hits",

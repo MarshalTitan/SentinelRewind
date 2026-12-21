@@ -34,7 +34,11 @@ internal sealed partial class Feature
     private float? distance;
     private bool mounted,flying,jumping,dead,inCombat,warnedJump;
     private long nextTrail,lastSample,lastMoved,nextStatus,nextVital;
-    private (uint Row,byte Type,long Start,int Expected,bool Hostile) selfCast,targetCast;
+    private CastState selfCast,targetCast;
+    private readonly Dictionary<uint,CastState> nearby=new(32);
+    private readonly HashSet<uint> observedNpcs=new(32);
+    private long nextEnemies;
+    private bool selectedNpc;
     private readonly ResponseClock response=new();
     private bool movedWhileCasting;
     private uint? activeMount;
@@ -68,6 +72,9 @@ internal sealed partial class Feature
     {
         actions.Bind(0,0);
         selfCast=targetCast=default;
+        selectedNpc=false;
+        nearby.Clear();
+        nextEnemies=0;
         movedWhileCasting=false;
         activeMount=null;
         response.Reset();
@@ -168,26 +175,55 @@ internal sealed partial class Feature
         if (lost!=0) Record(new(Moment.ActionFeedOverflow,area,Dropped:lost));
     }
 
-    private void Cast(IBattleChara actor,bool local,long now)
+    private void Cast(IBattleChara actor,Participant role,long now,ref CastState last)
     {
-        ref var last=ref (local?ref selfCast:ref targetCast);
+        bool local=role==Participant.Self;
         uint row=actor.IsCasting?actor.CastActionId:0;
-        var role=local?Participant.Self:Participant.Target;
+
         byte type=(byte)actor.CastActionType;
         if (last.Row==row && (row==0 || type==last.Type)) return;
+        string? label=role==Participant.Enemy ? aliases.Label(actor.EntityId,false):alias;
         if (last.Row!=0)
             Record(new(Moment.CastEnded,area!,role,Action:Skill(last.Type,last.Row),
-                CastMs:(int)Math.Clamp(now-last.Start,0,int.MaxValue),Location:location,Alias:local?null:alias,
+                CastMs:(int)Math.Clamp(now-last.Start,0,int.MaxValue),Location:location,Alias:local?null:label,
                 MovedDuringCast:local?movedWhileCasting:null,ExpectedMs:last.Expected,Hostile:last.Hostile));
         if (local) movedWhileCasting=false;
         bool hostile=!local && (actor.StatusFlags&Dalamud.Game.ClientState.Objects.Enums.StatusFlags.Hostile)!=0;
-        last=(row,type,now,(int)(1000*actor.TotalCastTime),hostile);
+        last=new(row,type,now,CastState.Remaining(actor.TotalCastTime,actor.CurrentCastTime),hostile);
         if (row==0) return;
         Aim aim=ActionBuffer.Destination((uint)actor.CastTargetObjectId,owner,selected);
         Record(new(Moment.CastStarted,area!,role,aim,Skill(type,row),(int)(1000*actor.TotalCastTime),
-            Location:location,Alias:!local || aim==Aim.CurrentTarget?alias:null,Distance:distance,Hostile:hostile));
+            Location:location,Alias:!local || aim==Aim.CurrentTarget?label:null,Distance:role==Participant.Enemy?null:distance,Hostile:hostile));
         if (local && (ActionType)type==ActionType.Action && row is 5 or 6)
             Observe(row==5?Observation.TeleportCast:Observation.ReturnCast);
+    }
+
+    private void ObserveEnemies(long now,Vector3 origin)
+    {
+        if (nearby.Count==0 && !inCombat) return;
+        if (!settings.MonitorEnemies || !inCombat || client?.IsPvP!=false || objects==null)
+        { nearby.Clear(); return; }
+        if (now<nextEnemies) return;
+        nextEnemies=now+200;
+        observedNpcs.Clear();
+        try
+        {
+            foreach (var unit in objects.CharacterManagerObjects)
+            {
+                if (unit is not IBattleNpc npc || npc.EntityId is 0 or 0xE0000000 || npc.EntityId==selected ||
+                    (npc.StatusFlags&Dalamud.Game.ClientState.Objects.Enums.StatusFlags.Hostile)==0 ||
+                    Vector3.DistanceSquared(npc.Position,origin)>45*45) continue;
+                var id=npc.EntityId;
+                if (!nearby.TryGetValue(id,out var previous) && (!npc.IsCasting || nearby.Count>=32)) continue;
+                Cast(npc,Participant.Enemy,now,ref previous);
+                if (previous.Row==0) nearby.Remove(id);
+                else { nearby[id]=previous; observedNpcs.Add(id); }
+            }
+            // Lost sight is not evidence of a cancelled or completed cast.
+            foreach (var id in nearby.Keys)
+                if (!observedNpcs.Contains(id)) nearby.Remove(id);
+        }
+        catch { nearby.Clear(); nextEnemies=now+3000; }
     }
 
     private void Statuses(IBattleChara player)
@@ -271,8 +307,11 @@ internal sealed partial class Feature
         bool newTarget=currentTarget!=selected;
         if (newTarget)
         {
+            if (selectedNpc && targetCast is {Row:>0,Hostile:true} && nearby.Count<32 &&
+                settings.MonitorEnemies && inCombat && !client.IsPvP) nearby[selected]=targetCast;
             selected=currentTarget;
-            targetCast=default;
+            selectedNpc=target is IBattleNpc;
+            nearby.Remove(selected,out targetCast);
             alias=selected==owner?"Self":aliases.Label(selected,target is IPlayerCharacter);
         }
         if (settings.MonitorCombat)
@@ -345,8 +384,9 @@ internal sealed partial class Feature
         if (settings.MonitorCombat)
         {
             if (selfCast.Row!=0 && moved) movedWhileCasting=true;
-            Cast(player,true,now);
-            if (target is IBattleChara victim && selected!=owner) Cast(victim,false,now);
+            Cast(player,Participant.Self,now,ref selfCast);
+            if (target is IBattleChara victim && selected!=owner) Cast(victim,Participant.Target,now,ref targetCast);
+            ObserveEnemies(now,p);
             if (now>=nextStatus) { nextStatus=now+250; Statuses(player); }
         }
     }

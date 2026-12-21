@@ -159,7 +159,7 @@ internal sealed partial class Feature
             Configure();
         }
         c.Text("Shorter retention removes older entries immediately. Frozen captures are separate.", 5, 204, 18, c.Width - 10, Muted);
-        var card = c.At(0, 240, c.Width, 728);
+        var card = c.At(0, 240, c.Width, 810);
         card.Card("Sources", ObsidianIcon.Layers);
         if (Row(0, "Record timeline", "Pause all sources while the existing timeline expires.", settings.Recording))
         { settings.Recording = !settings.Recording; Configure(); }
@@ -177,7 +177,9 @@ internal sealed partial class Feature
         { settings.MonitorPositions = !settings.MonitorPositions; Configure(); }
         if (Row(7, "Action latency", "Match instant requests to effects. Requires action recording.", settings.MonitorLatency))
         { settings.MonitorLatency = !settings.MonitorLatency; Configure(); }
-        var marks=c.At(0,985,c.Width,292);
+        if (Row(8, "Nearby enemy casts", "Sample additional hostile NPC cast bars during combat outside PvP.", settings.MonitorEnemies))
+        { settings.MonitorEnemies = !settings.MonitorEnemies; Configure(); }
+        var marks=c.At(0,1067,c.Width,292);
         marks.Card("Automatic bookmarks",ObsidianIcon.Star);
         for (int i=0;i<IncidentDetector.Choices.Length;i++)
         {
@@ -189,14 +191,14 @@ internal sealed partial class Feature
             if (marks.Hit("bookmark-"+i,x,top,w-3,45))
             { settings.IncidentMask^=(int)key; Configure(); }
         }
-        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, 1310, 18, c.Width - 10, Muted);
-        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, 1343, 218, 44, ObsidianIcon.Close, Danger))
+        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, 1392, 18, c.Width - 10, Muted);
+        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, 1425, 218, 44, ObsidianIcon.Close, Danger))
         {
             if (clearing) Clear();
             clearing = !clearing;
         }
-        if (clearing && c.Button("cancel", "Cancel", 232, 1343, 133, 44)) clearing = false;
-        return 1387;
+        if (clearing && c.Button("cancel", "Cancel", 232, 1425, 133, 44)) clearing = false;
+        return 1469;
 
         bool Row(int index, string name, string hint, bool on)
         {
