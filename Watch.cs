@@ -16,11 +16,14 @@ internal sealed record Synthesis(int Orders,int Crafts,int Quality,int MaxQualit
     public bool Full => MaxQuality>0 && Quality==MaxQuality;
 }
 internal enum Stage { Running, Paused, Waiting, Stopping, Error, Idle }
-internal enum Activity { Unknown, Crafting, Gathering, Hunting, Repair, Exchange, Arena, Duties, Travel, Leveling, Production, Leves }
+internal enum Activity { Unknown, Crafting, Gathering, Hunting, Repair, Exchange, Arena, Duties, Travel, Leveling, Production, Leves, Fishing, Queue, Spell, Quest, Scheduling, Purchase }
 internal sealed record Trace(Stage Phase, Activity Activity, int Done, int Total, bool WaitingForPlugin, Synthesis? Craft)
 {
     // Never store arbitrary provider text. Step labels can contain private queue names.
-    internal static Trace? Read(WorkflowState? state,Synthesis? craft=null)
+    [System.Text.Json.Serialization.JsonIgnore] public int? LocalTask { get; init; }
+    public int ArenaStage { get; init; }
+    public bool Intentional { get; init; }
+    internal static Trace? Read(WorkflowState? state,Synthesis? craft=null,SignalSource? source=null)
     {
         if(state is not {Valid:true} || !Enum.TryParse<Stage>(state.Phase,out var phase)) return null;
         var activity=Activity.Unknown;
@@ -29,10 +32,32 @@ internal sealed record Trace(Stage Phase, Activity Activity, int Done, int Total
                state.Task.Contains(key.ToString(),StringComparison.OrdinalIgnoreCase))
             { activity=key; break; }
         if(state.Task.Contains("Carnivale",StringComparison.OrdinalIgnoreCase)) activity=Activity.Arena;
-        return new(phase,craft!=null?Activity.Crafting:activity,state.Done,state.Total,
-            phase==Stage.Waiting && state.Dependency.Length>0,craft is {Valid:true}?craft:null);
+        var stage=0;
+        if(source==SignalSource.Azure)
+        {
+            int at=state.Task.LastIndexOf(" · Stage ",StringComparison.Ordinal);
+            if(at>=0 && int.TryParse(state.Task.AsSpan(at+9),out int floor) && floor is >=1 and <=32)
+            { stage=floor; activity=Activity.Arena; }
+            else if(state.Task.StartsWith('#'))activity=Activity.Spell;
+        }
+        if(activity==Activity.Unknown)activity=source switch{
+            SignalSource.Leves=>Activity.Leves,
+            SignalSource.SRank or SignalSource.Train=>Activity.Hunting,
+            SignalSource.Scheduler=>Activity.Scheduling,
+            SignalSource.Exchange=>Activity.Purchase,
+            SignalSource.Workshop=>Activity.Production,
+            _=>Activity.Unknown};
+        bool intentional=state.RemainingSeconds>0&&phase==Stage.Waiting ||
+            activity is Activity.Gathering or Activity.Fishing or Activity.Queue or Activity.Repair;
+        return new(phase,craft is {Valid:true}?Activity.Crafting:activity,state.Done,state.Total,
+            phase==Stage.Waiting && state.Dependency.Length>0,craft is {Valid:true}?craft:null)
+        {
+            ArenaStage=stage, Intentional=intentional,
+            // Local-only matching token. It is never projected into an archive or report.
+            LocalTask=string.IsNullOrEmpty(state.Task)?null:StringComparer.Ordinal.GetHashCode(state.Task)
+        };
     }
-    public string Display => $"{Phase} · {Activity} · {Done}/{(Total>0?Total.ToString():"?")}"+
+    public string Display => $"{Phase} · {Activity}{(ArenaStage>0?$" stage {ArenaStage}":"")} · {Done}/{(Total>0?Total.ToString():"?")}"+
         (WaitingForPlugin?" · dependency wait":"")+(Craft is {} c
         ? $" · quality {c.Quality}/{c.MaxQuality} · progress {c.Progress}/{c.MaxProgress} · durability {c.Durability}/{c.MaxDurability}" : "");
 }
@@ -85,7 +110,7 @@ internal sealed class Watch
             if(current==null)latest.Remove(source); else latest[source]=current;
         }
         bool active=current?.Phase==Stage.Running&&!blocked;
-        bool waiting=current?.WaitingForPlugin==true&&!blocked && current.Activity!=Activity.Repair;
+        bool waiting=current is {WaitingForPlugin:true,Intentional:false}&&!blocked;
         Test(Incident.DependencyWait,waiting,delay*3);
         bool same=active&&prior?.Craft is {} a&&current?.Craft is {} b&&a.Crafts==b.Crafts&&a.Progress==b.Progress;
         Test(Incident.Synthesis,same&&current!.Craft!.Full&&prior!.Craft!.Full,delay);
@@ -106,7 +131,9 @@ internal sealed partial class Feature
     private uint lastNpc; // discarded at reset, never copied into history
     private int npcCount;
     private long firstNpc;
-    private static readonly SignalSource[] providers=[SignalSource.Train,SignalSource.SRank,SignalSource.Leves,SignalSource.Workshop,SignalSource.Azure,SignalSource.Scheduler];
+    private static readonly (SignalSource Source,string Id)[] providers=HubDirectory.Entries
+        .Select(e=>(Source:Dependency.Identify(e.Id) is {} key?Watch.SourceFor(key):SignalSource.Rewind,Id:e.Id))
+        .Where(row=>row.Source!=SignalSource.Rewind).ToArray();
 
     private bool Visible(string name)
     {
@@ -153,11 +180,11 @@ internal sealed partial class Feature
             watch.Tick(tick,utc,History,SignalSource.Rewind,null,null,blocked,loading,confirm,active,History.EffectSince(utc.AddSeconds(-1.5)),settings.DelaySeconds);
         }
         if(!settings.MonitorSignals)return;
-        foreach(var source in providers)
+        foreach(var (source,id) in providers)
         {
-            var state=WorkflowPort.Read(pi,Watch.ServiceFor(source).ToString());
+            var state=WorkflowPort.Read(pi,id);
             var craft=source==SignalSource.Workshop&&state?.Phase=="Running"?ReadProduction():null;
-            watch.Tick(tick,utc,History,source,Trace.Read(state,craft),settings.MonitorGame&&settings.MonitorPositions?local?.Position:null,
+            watch.Tick(tick,utc,History,source,Trace.Read(state,craft,source),settings.MonitorGame&&settings.MonitorPositions?local?.Position:null,
                 blocked,loading,confirm,false,false,settings.DelaySeconds);
         }
     }

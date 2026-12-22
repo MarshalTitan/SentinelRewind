@@ -26,6 +26,25 @@ internal static class ProblemTests
         Tick(21,step with{Craft=sample with{Progress=40}});Tick(22,null);
         Tick(33,step with{Phase=Stage.Waiting,Craft=null});Tick(100,step with{Phase=Stage.Waiting,Craft=null});
         check(recorder.Freeze(now.AddSeconds(100),5,[]).Events.Count(e=>e.Bookmark!=Incident.None)==1,"Ordinary waits stay unmarked");
+        var arena=Trace.Read(new WorkflowState("Running","Carnivale · Stage 12","Private step"),source:SignalSource.Azure)!;
+        var other=Trace.Read(new WorkflowState("Running","Carnivale · Stage 13","Private step"),source:SignalSource.Azure)!;
+        check(arena.ArenaStage==12&&arena.Display.Contains("stage 12")&&!arena.Display.Contains("Private"),"Allowlist stage numbers only");
+        var serialized=System.Text.Json.JsonSerializer.Serialize(arena);
+        check(!serialized.Contains("LocalTask")&&!serialized.Contains("Private"),"Do not export local task tokens or labels");
+        check(Trace.Read(new WorkflowState("Running","Basket","Review"),source:SignalSource.Exchange)!.Activity==Activity.Purchase,
+            "Provider fallback for Exchange");
+        var timed=Trace.Read(new WorkflowState("Waiting","Fishing","Waiting for window",RemainingSeconds:300,Dependency:"Fishing"))!;
+        check(timed.Intentional,"Timed and fishing waits suppress stall hints");
+        Entry[] attempts=[
+            new(now,SignalSource.Azure,SignalKind.Started),
+            new(now.AddSeconds(1),SignalSource.Azure,Trace:arena),
+            new(now.AddSeconds(2),SignalSource.Azure,SignalKind.UnexpectedStop),
+            new(now.AddSeconds(3),SignalSource.Azure,SignalKind.Started),
+            new(now.AddSeconds(4),SignalSource.Azure,Trace:other),
+            new(now.AddSeconds(5),SignalSource.Azure,SignalKind.ActivityCompleted)];
+        check(!RunComparison.Compare(attempts).Any(),"Do not equate other workflow tasks");
+        attempts[4]=attempts[4] with{Trace=arena};
+        check(RunComparison.Compare(attempts).Single().Label=="Azure","Compare equivalent workflow tasks");
         var detector=new IncidentDetector();
         Entry Request(int s)=>new(now.AddSeconds(s),SignalSource.Train,SignalKind.TeleportRequested);
         check(detector.Check(Request(0),2,10)==Incident.None&&detector.Check(Request(12),2,10)==Incident.None&&

@@ -24,23 +24,31 @@ internal sealed record RunComparison(string Label,Entry Success,Entry Failure,st
     internal static IEnumerable<RunComparison> Compare(Entry[] events)
     {
         Dictionary<string,int> starts=[];
-        Dictionary<(string,bool),(Entry Start,Entry End,RunData Data,int Motion)> runs=[];
+        Dictionary<(string,int?,bool),(Entry Start,Entry End,RunData Data,int Motion)> runs=[];
         for(int i=0;i<events.Length;i++)
         {
             var e=events[i];
             bool duty=e.Game is {Area.Duty:>0};
             if(duty && e.Game?.Event is not (Moment.DutyStarted or Moment.DutyRestarted or Moment.DutyWipe or Moment.DutyCompleted or Moment.DutyLeft))continue;
-            if(!duty && e.Kind is not (SignalKind.Started or SignalKind.ActivityCompleted or SignalKind.WorkflowFailed or SignalKind.Stopped or SignalKind.Cancelled))continue;
+            if(!duty && e.Kind is not (SignalKind.Started or SignalKind.ActivityCompleted or SignalKind.WorkflowFailed or SignalKind.UnexpectedStop or SignalKind.Stopped or SignalKind.Cancelled))continue;
             string key=duty?"Duty #"+e.Game!.Area.Duty:e.Source.ToString();
             if(e.Kind==SignalKind.Started||e.Game?.Event is Moment.DutyStarted or Moment.DutyRestarted){starts[key]=i;continue;}
             if(!starts.Remove(key,out var from)||e.Kind is SignalKind.Stopped or SignalKind.Cancelled||e.Game?.Event==Moment.DutyLeft)continue;
             var segment=events[from..(i+1)];
             var ok=e.Kind==SignalKind.ActivityCompleted || e.Game?.Event==Moment.DutyCompleted;
-            runs[(key,ok)]=(events[from],e,RunData.Measure(segment),segment.Count(x=>x.Game?.Event==Moment.MovementStarted));
+            int? criterion=null;
+            if(!duty)
+            {
+                var traces=segment.Where(x=>x.Source==e.Source && x.Trace is {Phase:Stage.Running or Stage.Waiting})
+                    .Select(x=>x.Trace!).ToArray();
+                if(traces.Length==0||traces[0].LocalTask==null||traces.Any(x=>x.LocalTask!=traces[0].LocalTask))continue;
+                criterion=traces[0].LocalTask;
+            }
+            runs[(key,criterion,ok)]=(events[from],e,RunData.Measure(segment),segment.Count(x=>x.Game?.Event==Moment.MovementStarted));
         }
-        foreach(var ((key,ok),a) in runs)
+        foreach(var ((key,criterion,ok),a) in runs)
         {
-            if(!ok||!runs.TryGetValue((key,false),out var b))continue;
+            if(!ok||!runs.TryGetValue((key,criterion,false),out var b))continue;
             static string Numbers(RunData r)=>$"{r.Actions.Length} effects · {r.Interrupted?.ToString()??"?"} early endings";
             static string Sequence(RunData r)=>string.Join(", ",r.Actions.TakeLast(10));
             yield return new(key,a.End,b.End,[
@@ -82,11 +90,18 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
         var frames=context.LastOrDefault(e=>e.Performance.Count>0).Performance;
         var latency=context.LastOrDefault(e=>e.Game?.LatencyMs!=null).Game?.LatencyMs;
         string observation=incident?(pivot.Bookmark!=Incident.None?pivot.Bookmark.ToString():pivot.Action):"No incident detected in this capture";
+        int duration=pivot.Duration;
+        if(duration==0 && incident)
+        {
+            var start=before.LastOrDefault(e=>e.Source==source && (e.Kind==SignalKind.Started || e.Trace?.Phase==Stage.Running));
+            if(start.Utc!=default && pivot.Kind is SignalKind.UnexpectedStop or SignalKind.WorkflowFailed)
+                duration=(int)(time-start.Utc).TotalSeconds;
+        }
         var lines=new List<string>{
             $"{service} {version} · local observations",
             $"Suspected issue · {observation}",
             $"Workflow · {trace?.Display??"no structured step recorded"}",
-            $"Observed duration · {(pivot.Duration>0?pivot.Duration+" s":"unavailable")}",
+            $"{(pivot.Duration>0?"Observed duration":"Last active step duration")} · {(duration>0?duration+" s":"unavailable")}",
             $"Last local effect · {Event(Moment.ActionEffect)}",
             $"Last rejected action · {Event(Moment.RequestRejected)}",
             $"Timing · {(frames.AverageMs>0?$"{1000/frames.AverageMs:0} FPS":"FPS unknown")} · response {latency?.ToString()??"?"} ms",
@@ -95,6 +110,8 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
             vitals is {} hp?$"HP {hp.Hp}/{hp.MaxHp} · MP {hp.Mp}/{hp.MaxMp} · CP {hp.Cp}":"Resources unavailable",
             target==null?"No recent target change":$"Latest target · {target.Aim} · distance {target.Distance?.ToString("0.0")??"?"}",
         };
+        if(last is {} g)
+            lines.Add($"Conditions · in combat {g.InCombat?.ToString()??"unknown"} · mounted {g.Mounted?.ToString()??"unknown"} · airborne {g.Flying?.ToString()??"unknown"}");
         if(pivot.Finding==Incident.Synthesis)lines.Add("Quality was full with no change in synthesis progress across the observation interval.");
         if(pivot.Finding==Incident.InactiveCombat)lines.Add("Combat with a targetable enemy. No local effect observed. Check encounter mechanics.");
         foreach(var e in context.Where(e=>e.Level==Severity.Error||e.Trace!=null||e.Source==source && e.Kind!=null).TakeLast(8))

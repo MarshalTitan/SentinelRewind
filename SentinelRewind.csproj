@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.4.0.0</Version>
+    <Version>0.4.0.1</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Rewind</Name>
     <Punchline>Review a local diagnostic timeline and capture redacted issue reports.</Punchline>

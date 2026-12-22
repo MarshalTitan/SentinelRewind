@@ -48,8 +48,9 @@ internal sealed partial class Feature
                 var start=DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime;
                 var end=DateTimeOffset.FromUnixTimeMilliseconds(to).UtcDateTime;
                 var rows=History.Freeze(now.UtcDateTime,settings.RetentionMinutes,[]).Events.Where(e=>e.Utc>=start&&e.Utc<=end).ToArray();
-                if(!rows.Any(e=>e.Game?.Area.Duty>0))return "";
-                return JsonSerializer.Serialize(RunData.Measure(rows));
+                var dutyRows=rows.Where(e=>e.Game?.Area.Duty>0).ToArray();
+                if(dutyRows.Length==0||dutyRows.Any(e=>e.Game!.Area.Duty!=dutyRows[0].Game!.Area.Duty||e.Game.Action?.IsPvP==true))return "";
+                return JsonSerializer.Serialize(RunData.Measure(dutyRows));
             });
             stopRun=run.UnregisterFunc;
         }catch{}
