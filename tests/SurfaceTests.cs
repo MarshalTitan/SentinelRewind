@@ -23,7 +23,7 @@ internal static class SurfaceTests
             ReviewTests.Populate(feature);
             using var panel = new SentinelPanel(options, "Sentinel Rewind", feature.Pages, () => { }, feature.Draw) { Open = true };
             foreach (var (width, height, scale) in new[] { (1920, 1080, 1f), (2560, 1440, 1.25f), (3840, 2160, 2f) })
-            foreach (var theme in new[] { 2, 1, 3, 4, 0, 2 })
+            foreach (var theme in new[] { 2, 1, 3, 4, 0, 5 })
             foreach (var size in new[] { .85f, 1f, 1.35f })
             {
                 io.DisplaySize = new Vector2(width, height);
@@ -33,7 +33,7 @@ internal static class SurfaceTests
                 options.Height = size == 1f ? 974 : 520;
                 options.Design.TextScale = size;
                 options.Theme = Math.Min(2,theme);
-                using var preview = theme is 0 or 3 or 4 ? Appearance.Preview(ThemeSpec.BuiltIns[theme]) : default;
+                using var preview = Appearance.Preview(theme==5 ? ThemeSpec.BuiltIns[2] with {Accent=ThemeSpec.BuiltIns[4].Accent}:ThemeSpec.BuiltIns[theme]);
                 panel.Open = true;
                 foreach (var page in new[] { -2, -1, 0, 1, 2, 3, 4, 5 })
                 {
@@ -55,6 +55,6 @@ internal static class SurfaceTests
             }
         }
         finally { ImGui.DestroyContext(ctx); }
-        Console.WriteLine($"PASS {count} native page, minimize, resolution, text and theme combinations.");
+        Console.WriteLine($"PASS {count} native page, minimize, resolution, text and theme combinations including a custom palette.");
     }
 }
