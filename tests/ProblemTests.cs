@@ -1,0 +1,41 @@
+using SentinelCore.Diagnostics;
+using SentinelCore.Ipc;
+namespace SentinelRewind;
+internal static class ProblemTests
+{
+    internal static void Run(Action<bool,string> check)
+    {
+        var now=DateTime.UtcNow;
+        var recorder=new Recorder();
+        var settings=new Settings{Repeats=1,DelaySeconds=2,BurstSeconds=700};settings.Normalize();
+        check(settings is {Repeats:2,DelaySeconds:10,BurstSeconds:180},"Repair unsafe thresholds");
+        recorder.Configure(settings.Policy,now);
+        var watch=new Watch();
+        var sample=new Synthesis(3,0,200,200,0,300,40,40,true);
+        var step=Trace.Read(new WorkflowState("Running","PrivateLabel","PrivateTarget",0,2),sample)!;
+        void Tick(int sec,Trace? trace,bool blocked=false)=>watch.Tick(sec*1000,now.AddSeconds(sec),recorder,
+            SignalSource.Workshop,trace,null,blocked,false,false,false,false,10);
+        Tick(0,step);Tick(1,step);Tick(8,step,true);Tick(9,step);Tick(11,step);
+        check(!recorder.Freeze(now.AddSeconds(11),5,[]).Events.Any(e=>e.Bookmark!=Incident.None),"Exclude blocked seconds");
+        Tick(19,step);Tick(20,step);
+        var shot=recorder.Freeze(now.AddSeconds(20),5,[]);
+        check(shot.Events.Count(e=>e.Bookmark==Incident.Synthesis)==1,"One suspected synthesis stall until progress changes");
+        var issue=Issue.Diagnose(shot,null);
+        check(issue.Service==Service.SentinelWorkshop&&issue.Text.Contains("durability 40/40")&&!issue.Text.Contains("Private"),"Positive structured evidence only");
+        check(issue.Short.Length<1800&&issue.Text.Contains("10 s"),"Bound short report and supply duration");
+        Tick(21,step with{Craft=sample with{Progress=40}});Tick(22,null);
+        Tick(33,step with{Phase=Stage.Waiting,Craft=null});Tick(100,step with{Phase=Stage.Waiting,Craft=null});
+        check(recorder.Freeze(now.AddSeconds(100),5,[]).Events.Count(e=>e.Bookmark!=Incident.None)==1,"Ordinary waits stay unmarked");
+        var detector=new IncidentDetector();
+        Entry Request(int s)=>new(now.AddSeconds(s),SignalSource.Train,SignalKind.TeleportRequested);
+        check(detector.Check(Request(0),2,10)==Incident.None&&detector.Check(Request(12),2,10)==Incident.None&&
+            detector.Check(Request(13),2,10)==Incident.Teleports,"Bound repeated teleport attempts");
+        Entry Duty(int sec,uint duty,Moment kind)=>new(now.AddSeconds(sec),SignalSource.Rewind,Observation:Observation.Gameplay,
+            Game:new(kind,new Area(1,"",0,duty,"","",1)));
+        var rows=new[]{Duty(1,3,Moment.DutyStarted),Duty(3,3,Moment.DutyWipe),Duty(6,3,Moment.DutyRestarted),Duty(12,3,Moment.DutyCompleted)};
+        check(RunComparison.Compare(rows).Single().Label=="Duty #3","Compare same duty");
+        rows[3]=Duty(15,4,Moment.DutyCompleted);
+        check(!RunComparison.Compare(rows).Any(),"Do not mix duties");
+        check(RunData.Measure(rows) is {DamageTaken:null,HealingDone:null,Interrupted:null},"Unknown outcomes");
+    }
+}

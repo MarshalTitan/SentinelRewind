@@ -39,7 +39,7 @@ internal sealed partial class Feature
         c.Fill(x, 14, width, 51, Mint, 11, .16f);
         c.Edge(x, 14, width, 51, Mint, 11);
         c.Icon(ObsidianIcon.Picture, x + 32, 40, 30, Mint);
-        c.Text("Capture Issue", x + 57, 40, 22, width - 67, Mint, true);
+        c.Text("Report Issue", x + 57, 40, 22, width - 67, Mint, true);
         return c.Hit("freeze", x, 14, width, 51, $"Review the previous {settings.CaptureMinutes} minutes in memory.");
     }
 
@@ -61,9 +61,9 @@ internal sealed partial class Feature
         {
             settings.CaptureMinutes = minutes;
             save();
-            notice = "Select Capture Issue to freeze a new window.";
+            notice = "Select Report Issue to freeze a new window.";
         }
-        c.Text(notice.Length == 0 ? "Choose a range, then select Capture Issue." : notice, 5, 158, 19, width - 12, Silver);
+        c.Text(notice.Length == 0 ? "Choose a range, then select Report Issue." : notice, 5, 158, 19, width - 12, Silver);
         if (frozen is not { } snapshot)
         {
             var prompt = c.At(0, 197, width, 210);
@@ -95,6 +95,7 @@ internal sealed partial class Feature
             if (c.Button("folder", "Copy folder path", 4, y, 235, 39)) ImGui.SetClipboardText(exportedDirectory);
             y += 55;
         }
+        y = ShowIssue(c,y);
         y = ImageSection(c, snapshot, y);
         c.Text("report.txt   ·   events.json   ·   gameplay.json   ·   diagnostics.json" + (includeImage ? "   ·   timeline.png" : ""), 5, y + 12, 17, width - 12, Muted);
         y += 41;
@@ -179,7 +180,7 @@ internal sealed partial class Feature
         { settings.MonitorLatency = !settings.MonitorLatency; Configure(); }
         if (Row(8, "Nearby enemy casts", "Sample additional hostile NPC cast bars during combat outside PvP.", settings.MonitorEnemies))
         { settings.MonitorEnemies = !settings.MonitorEnemies; Configure(); }
-        var marks=c.At(0,1067,c.Width,292);
+        var marks=c.At(0,1067,c.Width,655);
         marks.Card("Automatic bookmarks",ObsidianIcon.Star);
         for (int i=0;i<IncidentDetector.Choices.Length;i++)
         {
@@ -191,14 +192,23 @@ internal sealed partial class Feature
             if (marks.Hit("bookmark-"+i,x,top,w-3,45))
             { settings.IncidentMask^=(int)key; Configure(); }
         }
-        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, 1392, 18, c.Width - 10, Muted);
-        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, 1425, 218, 44, ObsidianIcon.Close, Danger))
+        c.Cursor(6,1740);
+        int delay=settings.DelaySeconds,burst=settings.BurstSeconds,repeats=settings.Repeats;
+        bool share=settings.ShareRunStatistics;
+        bool edit=ImGui.SliderInt("Stall threshold (s)",ref delay,10,300);
+        edit|=ImGui.SliderInt("Repeat window (s)",ref burst,5,180);
+        edit|=ImGui.SliderInt("Repeat count",ref repeats,2,12);
+        edit|=ImGui.Checkbox("Share duty action rows and observed totals via local IPC",ref share);
+        if(edit){settings.DelaySeconds=delay;settings.BurstSeconds=burst;settings.Repeats=repeats;settings.ShareRunStatistics=share;Configure();}
+        float top=(ImGui.GetCursorScreenPos().Y-c.Origin.Y)/c.Scale+22;
+        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, top, 18, c.Width - 10, Muted);
+        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, top+32, 218, 44, ObsidianIcon.Close, Danger))
         {
             if (clearing) Clear();
             clearing = !clearing;
         }
-        if (clearing && c.Button("cancel", "Cancel", 232, 1425, 133, 44)) clearing = false;
-        return 1469;
+        if (clearing && c.Button("cancel", "Cancel", 232, top+32, 133, 44)) clearing = false;
+        return top+80;
 
         bool Row(int index, string name, string hint, bool on)
         {

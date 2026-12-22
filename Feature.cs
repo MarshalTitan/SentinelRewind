@@ -94,6 +94,7 @@ internal sealed partial class Feature : IDisposable
     public void ConnectFocus(Action reveal)
     {
         if (pi==null || unregisterFocus!=null) return;
+        ConnectReports(reveal);
         try
         {
             var endpoint=pi.GetIpcProvider<long,bool>("SentinelRewind.Focus.v1");
@@ -111,6 +112,7 @@ internal sealed partial class Feature : IDisposable
     public void Dispose()
     {
         disposed = true;
+        DisconnectReports();
         try { unregisterFocus?.Invoke(); } catch { }
         unregisterFocus=null;
         if (framework != null) framework.Update -= Update;
@@ -138,7 +140,7 @@ internal sealed partial class Feature : IDisposable
     {
         var words = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return false;
-        if (words[0].Equals("capture", StringComparison.OrdinalIgnoreCase))
+        if (words[0].Equals("capture", StringComparison.OrdinalIgnoreCase) || words[0].Equals("report", StringComparison.OrdinalIgnoreCase))
         {
             if (words.Length == 1) Capture();
             else if (words.Length == 2 && int.TryParse(words[1], out var minutes)
@@ -174,7 +176,7 @@ internal sealed partial class Feature : IDisposable
         return true;
     }
 
-    private void Freeze()
+    private void Freeze(Service? requested=null)
     {
         settings.Page = 1;
         if (pendingExport != null) { notice = "Wait for the current ZIP to finish."; return; }
@@ -182,6 +184,8 @@ internal sealed partial class Feature : IDisposable
         if (settings.Recording && settings.MonitorGame && settings.MonitorCombat) DrainActions();
         FlushFrames();
         frozen = History.Freeze(DateTime.UtcNow, settings.CaptureMinutes, Dependencies) with {Runtime=Runtime()};
+        issue=Issue.Diagnose(frozen,requested);
+        frozen=frozen with { Report=issue };
         overview = Archive.Overview(frozen);
         reportPage = 0;
         notice = "Frozen in memory. Review before exporting.";
@@ -190,7 +194,7 @@ internal sealed partial class Feature : IDisposable
     private void Discard()
     {
         if (showFrozen) ReviewLive();
-        frozen = null;
+        frozen = null;issue=null;
         overview = [];
         exportedDirectory = null;
         notice = "";
@@ -230,6 +234,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Configure()
     {
+        watch.Reset();lastNpc=0;npcVisible=false;
         // Commit callbacks received under the previous settings before applying changes.
         DrainActions();
         settings.Normalize();
@@ -259,7 +264,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Clear()
     {
-        History.Clear();
+        History.Clear();watch.Reset();lastNpc=0;npcVisible=false;
         owner=0;
         priorZone=null;
         aliases.Clear();
@@ -319,6 +324,8 @@ internal sealed partial class Feature : IDisposable
             frames.Record(sender.UpdateDelta.TotalMilliseconds);
             if (now >= nextFrames) FlushFrames();
         }
+        try { CheckProgress(now); }
+        catch { watch.Reset(); nextWatch=now+5000; }
         if (!settings.MonitorGame || now < nextSample) return;
         nextSample = now + 100;
         try { Sample(now); }

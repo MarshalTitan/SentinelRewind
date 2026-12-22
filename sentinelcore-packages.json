@@ -1,20 +1,20 @@
 {
-  "release": "v0.8.1.1",
-  "commit": "f22914a20936d1e55e301921359a734bf40341fa",
-  "version": "0.8.1.1",
+  "release": "v0.9.0.0",
+  "commit": "3e722cb14cd21d6bb6d54fc1a49f1d8255c5f775",
+  "version": "0.9.0",
   "packages": [
     {
       "id": "MarshalTitan.SentinelCore",
-      "file": "MarshalTitan.SentinelCore.0.8.1.1.nupkg",
-      "url": "https://github.com/MarshalTitan/SentinelCore/releases/download/v0.8.1.1/MarshalTitan.SentinelCore.0.8.1.1.nupkg",
-      "sha256": "147a6d52b2d16c6623c6b22eb6ffd12d73ebca1bad8d72030574bd7849d90728",
+      "file": "MarshalTitan.SentinelCore.0.9.0.nupkg",
+      "url": "https://github.com/MarshalTitan/SentinelCore/releases/download/v0.9.0.0/MarshalTitan.SentinelCore.0.9.0.nupkg",
+      "sha256": "760f7d10985ffa970e1016314da677a948e2686d2bd2ae6d0f2d11d02a5d5292",
       "assembly": "SentinelCore.dll"
     },
     {
       "id": "MarshalTitan.SentinelCore.UI",
-      "file": "MarshalTitan.SentinelCore.UI.0.8.1.1.nupkg",
-      "url": "https://github.com/MarshalTitan/SentinelCore/releases/download/v0.8.1.1/MarshalTitan.SentinelCore.UI.0.8.1.1.nupkg",
-      "sha256": "a84004dbc12ef71773274fa9d9ae271275358f25901bfd666e7cc81d868c6d03",
+      "file": "MarshalTitan.SentinelCore.UI.0.9.0.nupkg",
+      "url": "https://github.com/MarshalTitan/SentinelCore/releases/download/v0.9.0.0/MarshalTitan.SentinelCore.UI.0.9.0.nupkg",
+      "sha256": "35208b1eeee4224ab9d373f0921f32a16d5515cf0755071632b14f11a4c96c39",
       "assembly": "SentinelCore.UI.dll"
     }
   ]

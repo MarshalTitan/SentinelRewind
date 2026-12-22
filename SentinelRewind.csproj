@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.3.0.2</Version>
+    <Version>0.4.0.0</Version>
     <Author>MTitan</Author>
     <Name>Sentinel Rewind</Name>
     <Punchline>Review a local diagnostic timeline and capture redacted issue reports.</Punchline>
-    <Description>Review local and enemy casts, incoming effects, HP, MP, frame timing and action latency on a zoomable timeline. Jump to incident bookmarks and death recaps. Inspect local diagnostic reports before exporting. Use /srewind to open Sentinel Rewind. Works independently of Sentinel Hub.</Description>
+    <Description>Detect stalled workflows and compare duty attempts. Select Report Issue to preview findings and copy a short or detailed summary. Review local and enemy casts, incoming effects, HP, MP, frame timing and action latency on a zoomable timeline. Jump to incident bookmarks and death recaps. Inspect local diagnostic reports before exporting. Use /srewind to open Sentinel Rewind. Works independently of Sentinel Hub.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelRewind</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelRewind/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;rewind</Tags>
@@ -18,7 +18,7 @@
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="Tests" />
     <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.8.1.1]" />
-    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.8.1.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.9.0]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.9.0]" />
   </ItemGroup>
 </Project>

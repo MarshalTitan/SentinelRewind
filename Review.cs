@@ -46,7 +46,7 @@ internal sealed class Review
     };
     public static string[] Raw(Entry e) => JsonSerializer.Serialize(new
     {
-        e.Utc,e.Source,e.Kind,e.Number,e.Observation,e.Service,e.Bookmark,
+        e.Utc,e.Source,e.Kind,e.Number,e.Observation,e.Service,e.Bookmark,e.Trace,e.Duration,
         Performance=e.Performance.Count>0?e.Performance:(Frames?)null,e.Game
     },Json).Split('\n');
 

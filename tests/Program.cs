@@ -130,5 +130,6 @@ using (var feature = Demo.Create(prefs))
 }
 GameplayTests.Run(Check);
 ReviewTests.Run(Check);
+ProblemTests.Run(Check);
 SentinelRewind.SurfaceTests.Run();
 Console.WriteLine($"Sentinel Rewind passed {checks} checks.");

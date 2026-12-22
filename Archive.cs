@@ -38,6 +38,7 @@ internal static class Archive
                 ? FormattableString.Invariant($"{f.Count} frames   ·   {f.AverageMs:0.0} ms mean   ·   {f.PeakMs:0.0} ms peak   ·   {f.Hitches} at least 100 ms")
                 : "No completed frame samples",
         };
+        if(snapshot.Report is {} issue) lines.InsertRange(0,issue.Text.Split('\n'));
         if (snapshot.Runtime is {} runtime)
         {
             lines.Insert(1,$"Game {runtime.GameVersion}   ·   Dalamud {runtime.DalamudVersion}   ·   {runtime.Language}   ·   local offset {runtime.UtcOffset} from UTC");
@@ -119,7 +120,7 @@ internal static class Archive
         using (var stream = zip.CreateEntry("diagnostics.json").Open())
             JsonSerializer.Serialize(stream, new
             {
-                Schema = 3, snapshot.Runtime, Gameplay = snapshot.Counts,
+                Schema = 4, Report=snapshot.Report?.Text, snapshot.Runtime, Gameplay = snapshot.Counts,
                 PluginVersion, CoreVersion, snapshot.EndUtc, snapshot.Minutes, snapshot.Policy,
                 snapshot.Dependencies, snapshot.Performance, snapshot.Warnings, snapshot.Errors, snapshot.Evictions,
                 Issues = snapshot.Events.Where(e => e.Level != Severity.Info)
@@ -129,7 +130,7 @@ internal static class Archive
                     Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3), e.Source, e.Bookmark, e.Action
                 }),
                 Workflow = snapshot.Events.Where(e=>e.Source!=SentinelCore.Diagnostics.SignalSource.Rewind)
-                    .Select(e=>new { Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Source,e.Kind,e.Level,e.Number }),
+                    .Select(e=>new { Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Source,e.Kind,e.Level,e.Number,e.Trace,e.Duration }),
                 IncludesTimelineImage = approvedTimelinePng != null
             }, Json);
         if (approvedTimelinePng != null)

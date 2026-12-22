@@ -15,6 +15,11 @@ public sealed class Settings : SentinelPreferences
     public bool MonitorCombat { get; set; } = true;
     public bool MonitorEnemies { get; set; } = true;
     public bool MonitorLatency { get; set; } = true;
+    public int DetectorSchema {get;set;}
+    public int Repeats {get;set;}=3;
+    public int BurstSeconds {get;set;}=30;
+    public int DelaySeconds {get;set;}=45;
+    public bool ShareRunStatistics {get;set;}
     public int IncidentMask { get; set; } = (int)Incident.All;
     public bool MonitorFrames { get; set; } = true;
     public bool MonitorDependencies { get; set; } = true;
@@ -22,6 +27,11 @@ public sealed class Settings : SentinelPreferences
     internal static readonly int[] Durations = [1, 5, 10, 15, 30];
     internal void Normalize()
     {
+        if(DetectorSchema==0 && IncidentMask==255)IncidentMask=(int)Incident.All;
+        DetectorSchema=1;
+        Repeats=Math.Clamp(Repeats,2,12);
+        BurstSeconds=Math.Clamp(BurstSeconds,5,180);
+        DelaySeconds=Math.Clamp(DelaySeconds,10,300);
         IncidentMask &= (int)Incident.All;
         if (!Durations.Contains(RetentionMinutes)) RetentionMinutes = 30;
         if (!Durations.Contains(CaptureMinutes)) CaptureMinutes = 5;
@@ -29,12 +39,12 @@ public sealed class Settings : SentinelPreferences
     }
 
     // Never serialize the whole configuration into an export.
-    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat, MonitorLatency, (Incident)IncidentMask, MonitorEnemies);
+    internal Policy Policy => new(RetentionMinutes, Recording, MonitorGame, MonitorSignals, MonitorFrames, MonitorDependencies, MonitorPositions, MonitorCombat, MonitorLatency, (Incident)IncidentMask, MonitorEnemies, Repeats, BurstSeconds);
 }
 
 internal readonly record struct Policy(int RetentionMinutes, bool Recording, bool MonitorGame,
     bool MonitorSignals, bool MonitorFrames, bool MonitorDependencies, bool MonitorPositions=true, bool MonitorCombat=true,
-    bool MonitorLatency=true, Incident IncidentMask=Incident.All, bool MonitorEnemies=true);
+    bool MonitorLatency=true, Incident IncidentMask=Incident.All, bool MonitorEnemies=true, int Repeats=3, int BurstSeconds=30);
 
 internal enum Service
 {
@@ -93,7 +103,7 @@ internal enum Observation
 {
     Signal, MovementStarted, MovementStopped, TargetCleared, TeleportCast, ReturnCast,
     DependencyLoaded, DependencyLost, DependencyChanged, InventoryUnavailable,
-    FrameSample, FrameHitch, GameUnavailable, Gameplay
+    FrameSample, FrameHitch, GameUnavailable, Gameplay, Workflow, Diagnostic
 }
 
 internal enum Severity { Info, Warning, Error }
@@ -128,10 +138,11 @@ internal struct Frames
 // Gameplay labels come from game sheets or generated session aliases. Never use actor names.
 internal readonly record struct Entry(
     DateTime Utc, SignalSource Source, SignalKind? Kind = null, int? Number = null,
-    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None)
+    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None, Trace? Trace=null,Incident Finding=Incident.None,int Duration=0)
 {
     public Severity Level => Observation switch
     {
+        Observation.Diagnostic => Severity.Warning,
         Observation.Gameplay when Game?.Event is Moment.ActionFeedOverflow or Moment.ActionFeedUnavailable
             or Moment.Death or Moment.DutyWipe or Moment.JumpStalled => Severity.Warning,
         Observation.Gameplay when Game?.EarlyEnd==true || Bookmark!=Incident.None => Severity.Warning,
@@ -170,6 +181,8 @@ internal readonly record struct Entry(
     {
         get
         {
+            if(Finding!=Incident.None)return $"Possible {Finding} · {Duration}s · {Trace?.Display}";
+            if(Trace!=null)return Trace.Display;
             if (Game is {} game) return game.Describe;
             if (Performance.Count > 0)
                 return FormattableString.Invariant($"Frames   {Performance.AverageMs:0.0} ms avg   {Performance.PeakMs:0.0} ms peak   {Performance.Hitches} slow");
@@ -194,7 +207,7 @@ internal readonly record struct Entry(
 }
 
 internal sealed record Snapshot(DateTime EndUtc, int Minutes, Policy Policy, Dependency[] Dependencies,
-    Entry[] Events, long Evictions, RuntimeInfo? Runtime = null)
+    Entry[] Events, long Evictions, RuntimeInfo? Runtime = null, Issue? Report=null)
 {
     public int Warnings { get; } = Events.Count(e => e.Level == Severity.Warning);
     public int Errors { get; } = Events.Count(e => e.Level == Severity.Error);
@@ -218,6 +231,8 @@ internal sealed class Recorder
     private int warnings, errors, incidentCount;
     private readonly IncidentDetector detector=new();
     private Incident latest;
+    internal bool Navigating(SignalSource s){lock(gate)return detector.Paths.Contains(s);}
+    internal bool EffectSince(DateTime utc){lock(gate)return detector.Effect>=utc;}
     private DateTime last;
     private readonly Lock gate = new();
 
@@ -297,6 +312,7 @@ internal sealed class Recorder
         {
             bool enabled = entry.Observation switch
             {
+                Observation.Workflow or Observation.Diagnostic when entry.Source!=SignalSource.Rewind=>policy.MonitorSignals,
                 Observation.Gameplay when entry.Game==null => false,
                 Observation.Gameplay when entry.Game is { Event:Moment.Position } => policy.MonitorGame && policy.MonitorPositions,
                 Observation.Gameplay when entry.Game?.Actor==Participant.Enemy => policy.MonitorGame && policy.MonitorCombat && policy.MonitorEnemies,
@@ -323,7 +339,8 @@ internal sealed class Recorder
         var stamp = Advance(entry.Utc);
         if (events.Count == Capacity) { Remove(); evictions++; }
         entry=entry with {Utc=stamp};
-        var incident=detector.Check(entry)&policy.IncidentMask;
+        var incident=detector.Check(entry,policy.Repeats,policy.BurstSeconds)&policy.IncidentMask;
+        if(entry.Finding!=Incident.None && incident==Incident.None)return;
         if (incident!=Incident.None) { incidentCount++; latest=incident; }
         entry=entry with {Bookmark=incident};
         events.Enqueue(entry);
