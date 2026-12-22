@@ -200,15 +200,15 @@ internal sealed partial class Feature
         edit|=ImGui.SliderInt("Repeat count",ref repeats,2,12);
         edit|=ImGui.Checkbox("Share duty action rows and observed totals via local IPC",ref share);
         if(edit){settings.DelaySeconds=delay;settings.BurstSeconds=burst;settings.Repeats=repeats;settings.ShareRunStatistics=share;Configure();}
-        float top=(ImGui.GetCursorScreenPos().Y-c.Origin.Y)/c.Scale+22;
-        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, top, 18, c.Width - 10, Muted);
-        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, top+32, 218, 44, ObsidianIcon.Close, Danger))
+        float footer=(ImGui.GetCursorScreenPos().Y-c.Origin.Y)/c.Scale+22;
+        c.Text($"Up to {Recorder.Capacity:N0} events in memory. Clearing also discards the current preview.", 5, footer, 18, c.Width - 10, Muted);
+        if (c.Button("clear", clearing ? "Confirm clear" : "Clear memory", 0, footer+32, 218, 44, ObsidianIcon.Close, Danger))
         {
             if (clearing) Clear();
             clearing = !clearing;
         }
-        if (clearing && c.Button("cancel", "Cancel", 232, top+32, 133, 44)) clearing = false;
-        return top+80;
+        if (clearing && c.Button("cancel", "Cancel", 232, footer+32, 133, 44)) clearing = false;
+        return footer+80;
 
         bool Row(int index, string name, string hint, bool on)
         {
