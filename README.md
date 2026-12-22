@@ -61,9 +61,11 @@ Use .NET 10 and Dalamud API 15 development files. Build with `dotnet build -c Re
 
 For a two-person check, have one player run a normal session with a participating Sentinel plugin while the second monitors their own Rewind timeline. Compare a known event such as a territory change, a mount or a reported navigation failure. Freeze the same range on both clients. Verify each report contains only that client's observations, check that an unapproved image is absent, and repeat with a reviewed screenshot. Test pause, reload, logout, all built-in themes and independent use with Hub disabled. A report from one client never appears automatically on the other.
 
-## Report Issue and compare attempts · 0.4.0.1
+## Report Issue and compare attempts · 0.4.0.2
 
 Choose **Report Issue** or use `/srewind report`. Inspect the suspected issue, local effect and rejection, recent steps, dependencies and measured timings. The summary distinguishes observations from causes. Open the affected plugin when supported, select **Show incident**, copy either summary or explicitly export a local ZIP. Screenshots still require review. Nothing is sent automatically.
+
+Other plugins may request one local report while logged in. Requests made while drawing the UI are handled on the next framework update. Duplicate requests cannot replace a pending request. Changing characters, clearing the recording or unloading cancels a pending request. A report never changes recording settings, shares statistics, captures an image or exports a file. Each new capture requires fresh screenshot approval.
 
 Use **Recording** to set the repeat count, repeat window and stall delay. Wipes use 20 repeat windows, long loads and unchanged crafting use twice the stall delay, and dependency waits use three times the delay. Queueing, gathering, fishing, casting, confirmations and some cutscenes suspend the relevant stall timers. A combat hint requires an effect feed and targetable NPC. Encounter downtime, deliberate farming or repeated vendor visits can still resemble problems. NPC checks observe reopened dialogues with a selected event NPC. Navigation needs workflow or navigation signals. Synthesis requires a compatible Workshop production reading. Only allowlisted phase labels and measured counters enter the workflow report.
 

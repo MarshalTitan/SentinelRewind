@@ -5,6 +5,25 @@ internal static class ProblemTests
 {
     internal static void Run(Action<bool,string> check)
     {
+        var pending=new ReportRequest();
+        check(!pending.Queue("SentinelWorkshop"),"Never enqueue before first logged-in tick");
+        check(!pending.Take(true,out _),"Arm without phantom requests");
+        check(!pending.Queue(null)&&!pending.Queue("Private label")&&!pending.Queue("vnavmesh"),
+            "Reject arbitrary text and non-Sentinel dependency aliases");
+        check(Task.Run(()=>pending.Queue("SentinelWorkshop")).GetAwaiter().GetResult()&&!pending.Queue("SentinelAzure"),
+            "Accept a single cross-thread request and never replace it");
+        check(pending.Take(true,out var service)&&service==Service.SentinelWorkshop&&!pending.Take(true,out _),"Consume exactly once");
+        check(pending.Queue("")&&pending.Take(true,out var general)&&general==null,"Generic Hub capture");
+        pending.Queue("SentinelRelay");
+        pending.Clear();
+        check(!pending.Queue("")&&!pending.Take(true,out _),"No carryover on character change");
+        pending.Queue("SentinelRoster");
+        check(!pending.Take(false,out _)&&!pending.Take(true,out _),"Suppress requests across logout or pending export");
+        int accepted=0;
+        Parallel.For(0,32,_=>{if(pending.Queue("SentinelAzure"))Interlocked.Increment(ref accepted);});
+        check(accepted==1,"Single slot under concurrent calls");
+        pending.Clear(close:true);
+        check(!pending.Take(true,out _)&&!pending.Queue(""),"Disposal is permanent");
         var now=DateTime.UtcNow;
         var recorder=new Recorder();
         var settings=new Settings{Repeats=1,DelaySeconds=2,BurstSeconds=700};settings.Normalize();

@@ -167,11 +167,7 @@ internal sealed partial class Feature : IDisposable
     public bool Capture()
     {
         if (disposed) return false;
-        if (framework is { IsInFrameworkUpdateThread: false })
-        {
-            _ = framework.RunOnFrameworkThread(() => { if (!disposed) Freeze(); });
-            return true;
-        }
+        if (framework is { IsInFrameworkUpdateThread: false }) return RequestReport("");
         Freeze();
         return true;
     }
@@ -234,6 +230,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Configure()
     {
+        requests.Clear();
         watch.Reset();lastNpc=0;npcVisible=false;
         // Commit callbacks received under the previous settings before applying changes.
         DrainActions();
@@ -264,6 +261,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Clear()
     {
+        requests.Clear();
         History.Clear();watch.Reset();lastNpc=0;npcVisible=false;
         owner=0;
         priorZone=null;
@@ -314,6 +312,7 @@ internal sealed partial class Feature : IDisposable
             nextSummary = now + 1000;
             summary = History.Summary(DateTime.UtcNow);
         }
+        OpenRequestedReport();
         if (!settings.Recording) return;
         if (settings.MonitorDependencies && pi != null && (dependenciesDirty || now >= nextDependencyCheck))
             ScanDependencies(now);

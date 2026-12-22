@@ -6,32 +6,93 @@ using static SentinelCore.UI.Obsidian;
 
 namespace SentinelRewind;
 
+// Calls can originate from an ImGui draw callback or a worker. Only a bounded
+// service identifier crosses the thread boundary. No client, file or window
+// access and no callback/delegate from the requesting plugin.
+internal sealed class ReportRequest
+{
+    private readonly Lock gate = new();
+    private bool active, occupied, closed;
+    private Service? requested;
+
+    internal bool Queue(string? id)
+    {
+        if(id==null || id.Length>30)return false;
+        lock(gate)
+        {
+            if(!active || closed || occupied)return false;
+            var key=Dependency.Identify(id);
+            if(id.Length!=0 && (key==null || HubDirectory.Find(id)==null))return false;
+            requested=key;
+            occupied=true;
+            return true;
+        }
+    }
+
+    // Re-arm only after the next logged-in update. The queue is dropped across
+    // logins, recording resets or an export starting before the next tick.
+    internal bool Take(bool available,out Service? key)
+    {
+        lock(gate)
+        {
+            active=available&&!closed;
+            bool deliver=active&&occupied;
+            key=deliver?requested:null;
+            occupied=false;
+            requested=null;
+            return deliver;
+        }
+    }
+
+    internal void Clear(bool close=false)
+    {
+        lock(gate)
+        {
+            active=occupied=false;
+            requested=null;
+            closed|=close;
+        }
+    }
+}
+
 internal sealed partial class Feature
 {
+    private readonly ReportRequest requests=new();
+    private Action? showReport;
+    private bool RequestReport(string id)=>!disposed && framework!=null &&
+        Volatile.Read(ref pendingExport)==null && requests.Queue(id);
+    private void OpenRequestedReport()
+    {
+        if(!requests.Take(!disposed && client?.IsLoggedIn==true && pendingExport==null,out var key))return;
+        if(disposed || showReport==null || pendingExport!=null)return;
+        try
+        {
+            Freeze(key); // Drops any prior image approval. No screenshot, file or clipboard operation.
+            showReport();
+        }
+        catch { notice="Could not prepare a report. Try again from Capture."; }
+    }
+
     private Issue? issue;
     private PlanningPort? planner;
     private Action? stopReport,stopRun,stopRecording;
     private void ConnectReports(Action reveal)
     {
         if(pi==null)return;
+        showReport=reveal;
         bool Ready()=>!disposed&&framework is {IsInFrameworkUpdateThread:true};
         try
         {
             var provider=pi.GetIpcProvider<string,bool>("SentinelRewind.Report.v1");
-            provider.RegisterFunc(id=>{
-                if(!Ready()||pendingExport!=null||id==null||id!=""&&HubDirectory.Find(id)==null)return false;
-                Freeze(Dependency.Identify(id));
-                reveal();
-                return true;
-            });
+            provider.RegisterFunc(RequestReport);
             stopReport=provider.UnregisterFunc;
         }catch{}
         try
         {
             var gate=pi.GetIpcProvider<string,bool>("SentinelRewind.Recording.v1");
             gate.RegisterFunc(verb=>{
+                if(verb=="Capture")return RequestReport("");
                 if(!Ready())return false;
-                if(verb=="Capture"){if(pendingExport!=null)return false;Freeze();reveal();return true;}
                 if(verb is not ("Pause" or "Resume"))return false;
                 settings.Recording=verb=="Resume";Configure();return true;
             });
@@ -68,6 +129,8 @@ internal sealed partial class Feature
 
     private void DisconnectReports()
     {
+        requests.Clear(close:true);
+        showReport=null;
         foreach(var close in new[]{stopReport,stopRun,stopRecording})try{close?.Invoke();}catch{}
         planner?.Dispose();
     }
