@@ -12,8 +12,8 @@ internal static class ProblemTests
             "Reject arbitrary text and non-Sentinel dependency aliases");
         check(Task.Run(()=>pending.Queue("SentinelWorkshop")).GetAwaiter().GetResult()&&!pending.Queue("SentinelAzure"),
             "Accept a single cross-thread request and never replace it");
-        check(pending.Take(true,out var service)&&service==Service.SentinelWorkshop&&!pending.Take(true,out _),"Consume exactly once");
-        check(pending.Queue("")&&pending.Take(true,out var general)&&general==null,"Generic Hub capture");
+        check(pending.Take(true,out var service)&&service.Service==Service.SentinelWorkshop&&service.FocusUtc==null&&!pending.Take(true,out _),"Consume exactly once");
+        check(pending.Queue("")&&pending.Take(true,out var general)&&general==default,"Generic Hub capture");
         pending.Queue("SentinelRelay");
         pending.Clear();
         check(!pending.Queue("")&&!pending.Take(true,out _),"No carryover on character change");
@@ -75,5 +75,33 @@ internal static class ProblemTests
         rows[3]=Duty(15,4,Moment.DutyCompleted);
         check(!RunComparison.Compare(rows).Any(),"Do not mix duties");
         check(RunData.Measure(rows) is {DamageTaken:null,HealingDone:null,Interrupted:null},"Unknown outcomes");
+        var focusRequests=new ReportRequest();
+        focusRequests.Take(true,out _);
+        var history=new Recorder();
+        history.Configure(settings.Policy with{RetentionMinutes=1},now);
+        var direction=new DateTimeOffset(now).ToUnixTimeMilliseconds();
+        var after=now.AddSeconds(3);
+        bool QueueFocus(long stamp)=>focusRequests.QueueFocus(stamp,history,null,after);
+        check(!QueueFocus(direction)&&!QueueFocus(-1)&&!QueueFocus(long.MaxValue),"Missing and invalid coverage is rejected synchronously");
+        history.Observe(new(now,SignalSource.Rewind,Observation:Observation.FrameSample));
+        check(!QueueFocus(direction),"Frame samples alone cannot open a timeline");
+        history.Observe(new(now,SignalSource.Azure,SignalKind.ActivityCompleted));
+        var shotAtFocus=history.Freeze(after,1,[]);
+        check(!QueueFocus(direction+2000)&&!QueueFocus(direction+4000),"Reject gaps and future timestamps");
+        check(Task.Run(()=>QueueFocus(direction)).GetAwaiter().GetResult()&&!focusRequests.Queue("SentinelAzure"),
+            "Accept covered worker focus without UI work or request replacement");
+        check(focusRequests.Take(true,out var focus)&&focus.FocusUtc==direction&&focus.Service==null&&!focusRequests.Take(true,out _),
+            "Consume focus once without triggering capture");
+        check(focusRequests.Queue("")&&!QueueFocus(direction),"Focus cannot replace a pending report");
+        focusRequests.Take(true,out _);
+        QueueFocus(direction);
+        focusRequests.Clear();
+        check(!focusRequests.Take(true,out _),"No pending timeline jump after session change");
+        history.Clear();
+        check(!QueueFocus(direction)&&focusRequests.QueueFocus(direction,history,shotAtFocus,after),"Find retained frozen evidence only when present");
+        focusRequests.Take(true,out _);
+        check(!focusRequests.QueueFocus(direction,history,shotAtFocus,now.AddSeconds(61)),"Frozen previews do not bypass retention");
+        focusRequests.Clear(close:true);
+        check(!focusRequests.QueueFocus(direction,history,shotAtFocus,after),"Closed dispatch rejects focus");
     }
 }

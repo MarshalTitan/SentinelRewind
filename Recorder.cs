@@ -348,6 +348,25 @@ internal sealed class Recorder
         if (entry.Level == Severity.Error) errors++;
     }
 
+    // Synchronous IPC preflight. No history mutation, game access, snapshot
+    // allocations or UI work on the caller's thread.
+    internal bool Covers(long unixMilliseconds,DateTime now,Snapshot? frozen)
+    {
+        if(unixMilliseconds<0 || unixMilliseconds>253402300799999L)return false;
+        var stamp=DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds).UtcDateTime;
+        lock(gate)
+        {
+            var cutoff=now.AddMinutes(-policy.RetentionMinutes);
+            if(stamp<cutoff || stamp>now)return false;
+            foreach(var e in events)
+            {
+                if(e.Utc>stamp && (e.Utc-stamp).TotalSeconds>2)break;
+                if(e.Utc>=cutoff && Review.Nearby(e,stamp))return true;
+            }
+            return frozen!=null && Review.Find(frozen,stamp) is {} hit && hit.Utc>=cutoff;
+        }
+    }
+
     internal Snapshot Freeze(DateTime now, int minutes, Dependency[] dependencies)
     {
         Entry[] rows;

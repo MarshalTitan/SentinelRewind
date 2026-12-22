@@ -37,11 +37,13 @@ internal sealed partial class Feature
 
     internal bool Focus(long unixMilliseconds)
     {
-        if (disposed || unixMilliseconds<0 || unixMilliseconds>253402300799999L) return false;
+        var now=DateTime.UtcNow;
+        if(disposed || !History.Covers(unixMilliseconds,now,frozen))return false;
         var time=DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds).UtcDateTime;
-        var live=History.Freeze(DateTime.UtcNow,settings.RetentionMinutes,[]);
+        var live=History.Freeze(now,settings.RetentionMinutes,[]);
         var hit=Review.Find(live,time);
         var captured=frozen==null?null:Review.Find(frozen,time);
+        if(captured is {} old && old.Utc<now.AddMinutes(-settings.RetentionMinutes))captured=null;
         bool useCapture=captured!=null && (hit==null || captured?.Game?.Event==Moment.Death && hit?.Game?.Event!=Moment.Death);
         if ((useCapture?captured:hit) is not {} found) return false;
         ReviewLive();

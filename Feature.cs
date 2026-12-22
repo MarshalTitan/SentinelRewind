@@ -98,12 +98,7 @@ internal sealed partial class Feature : IDisposable
         try
         {
             var endpoint=pi.GetIpcProvider<long,bool>("SentinelRewind.Focus.v1");
-            endpoint.RegisterFunc(utc=>
-            {
-                if (disposed || framework is {IsInFrameworkUpdateThread:false} || !Focus(utc)) return false;
-                reveal();
-                return true;
-            });
+            endpoint.RegisterFunc(RequestFocus);
             unregisterFocus=endpoint.UnregisterFunc;
         }
         catch { /* Local review remains available when IPC registration fails. */ }

@@ -74,6 +74,13 @@ internal sealed class Review
 
     // Cross-plugin lookups only search this session's retained data. Never open the last
     // available frame when the requested event has fallen outside the recording.
+    internal static bool Nearby(in Entry entry,DateTime time)
+    {
+        var limit=entry.Game?.Event==Moment.Death ? 2000 : 1500;
+        return (entry.Game!=null || entry.Source!=SignalSource.Rewind) &&
+            Math.Abs((entry.Utc-time).TotalMilliseconds)<=limit;
+    }
+
     public static Entry? Find(Snapshot snapshot,DateTime time)
     {
         if (time<snapshot.EndUtc.AddMinutes(-snapshot.Minutes) || time>snapshot.EndUtc.AddSeconds(1)) return null;
@@ -81,6 +88,7 @@ internal sealed class Review
         double deadMs=2000,otherMs=1500;
         foreach (ref readonly var e in snapshot.Events.AsSpan())
         {
+            if(!Nearby(e,time))continue;
             var ms=Math.Abs((e.Utc-time).TotalMilliseconds);
             if (e.Game?.Event==Moment.Death && ms<=deadMs) { death=e; deadMs=ms; }
             if (ms<=otherMs && (e.Game!=null || e.Source!=SignalSource.Rewind)) { other=e; otherMs=ms; }

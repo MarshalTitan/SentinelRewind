@@ -6,14 +6,16 @@ using static SentinelCore.UI.Obsidian;
 
 namespace SentinelRewind;
 
-// Calls can originate from an ImGui draw callback or a worker. Only a bounded
-// service identifier crosses the thread boundary. No client, file or window
+internal readonly record struct ReviewRequest(Service? Service,long? FocusUtc);
+
+// Calls can originate from an ImGui draw callback or a worker. Only an approved
+// service or matching timestamp crosses the thread boundary. No client, file or window
 // access and no callback/delegate from the requesting plugin.
 internal sealed class ReportRequest
 {
     private readonly Lock gate = new();
     private bool active, occupied, closed;
-    private Service? requested;
+    private ReviewRequest requested;
 
     internal bool Queue(string? id)
     {
@@ -23,7 +25,18 @@ internal sealed class ReportRequest
             if(!active || closed || occupied)return false;
             var key=Dependency.Identify(id);
             if(id.Length!=0 && (key==null || HubDirectory.Find(id)==null))return false;
-            requested=key;
+            requested=new(key,null);
+            occupied=true;
+            return true;
+        }
+    }
+
+    internal bool QueueFocus(long utc,Recorder history,Snapshot? frozen,DateTime now)
+    {
+        lock(gate)
+        {
+            if(!active || closed || occupied || !history.Covers(utc,now,frozen))return false;
+            requested=new(null,utc);
             occupied=true;
             return true;
         }
@@ -31,15 +44,15 @@ internal sealed class ReportRequest
 
     // Re-arm only after the next logged-in update. The queue is dropped across
     // logins, recording resets or an export starting before the next tick.
-    internal bool Take(bool available,out Service? key)
+    internal bool Take(bool available,out ReviewRequest key)
     {
         lock(gate)
         {
             active=available&&!closed;
             bool deliver=active&&occupied;
-            key=deliver?requested:null;
+            key=deliver?requested:default;
             occupied=false;
-            requested=null;
+            requested=default;
             return deliver;
         }
     }
@@ -49,7 +62,7 @@ internal sealed class ReportRequest
         lock(gate)
         {
             active=occupied=false;
-            requested=null;
+            requested=default;
             closed|=close;
         }
     }
@@ -61,13 +74,20 @@ internal sealed partial class Feature
     private Action? showReport;
     private bool RequestReport(string id)=>!disposed && framework!=null &&
         Volatile.Read(ref pendingExport)==null && requests.Queue(id);
+    private bool RequestFocus(long utc)=>!disposed && framework!=null && Volatile.Read(ref pendingExport)==null &&
+        requests.QueueFocus(utc,History,Volatile.Read(ref frozen),DateTime.UtcNow);
     private void OpenRequestedReport()
     {
         if(!requests.Take(!disposed && client?.IsLoggedIn==true && pendingExport==null,out var key))return;
         if(disposed || showReport==null || pendingExport!=null)return;
         try
         {
-            Freeze(key); // Drops any prior image approval. No screenshot, file or clipboard operation.
+            if(key.FocusUtc is long utc)
+            {
+                // Recheck at delivery in case retention changed or the event was evicted.
+                if(!Focus(utc))return;
+            }
+            else Freeze(key.Service); // A new report always clears old screenshot approval.
             showReport();
         }
         catch { notice="Could not prepare a report. Try again from Capture."; }

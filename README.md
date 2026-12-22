@@ -41,7 +41,7 @@ Rewind uses optional read-only action observers for requests, ground requests an
 
 Incoming Sentinel events use SentinelCore's process-local `Sentinel.SentinelCore.Signal.v1` integer channel. Only state codes below 256, queue length, upcoming window minutes, territory row and slow-frame duration can carry numeric values into an external event record. The recorder excludes free-form text, raw logs, character and target names, chat, account information, credentials, world names, file paths and raw actor identifiers. Target labels such as Player 1 and Target 1 are session aliases. Coordinates enter the history only when enabled. No settings files from other plugins are read. Times, locations, installed versions and event sequences can still reveal play patterns. Review them before sharing.
 
-When available, Hub can read warning counts and recording state through `Sentinel.SentinelRewind.Summary.v1` and request a frozen preview through `Sentinel.SentinelRewind.Capture.v1`. Hub can focus a recap through `SentinelRewind.Focus.v1` with a UTC Unix millisecond timestamp on the game thread. It returns true after opening a matching retained death within two seconds or nearby gameplay or workflow evidence within 1.5 seconds. This searches live memory and the current frozen preview only. Logout clears both. No endpoint exports a file. There are no remote uploads or telemetry.
+When available, Hub can read warning counts and recording state through `Sentinel.SentinelRewind.Summary.v1` and request a frozen preview through `Sentinel.SentinelRewind.Capture.v1`. Hub, Azure and hunting history can request a timeline jump through `SentinelRewind.Focus.v1` with a UTC Unix millisecond timestamp. A true result means a matching retained death within two seconds or gameplay or workflow evidence within 1.5 seconds was found and queued. On the next framework update Rewind rechecks that evidence and opens the timeline. Missing, expired and future timestamps return false. A focus request never replaces a pending report or creates a new capture. This searches live memory and the current frozen preview only. Logout clears both. No endpoint exports a file. There are no remote uploads or telemetry.
 
 ## ZIP contents
 
@@ -61,7 +61,7 @@ Use .NET 10 and Dalamud API 15 development files. Build with `dotnet build -c Re
 
 For a two-person check, have one player run a normal session with a participating Sentinel plugin while the second monitors their own Rewind timeline. Compare a known event such as a territory change, a mount or a reported navigation failure. Freeze the same range on both clients. Verify each report contains only that client's observations, check that an unapproved image is absent, and repeat with a reviewed screenshot. Test pause, reload, logout, all built-in themes and independent use with Hub disabled. A report from one client never appears automatically on the other.
 
-## Report Issue and compare attempts · 0.4.0.2
+## Report Issue and compare attempts · 0.4.0.3
 
 Choose **Report Issue** or use `/srewind report`. Inspect the suspected issue, local effect and rejection, recent steps, dependencies and measured timings. The summary distinguishes observations from causes. Open the affected plugin when supported, select **Show incident**, copy either summary or explicitly export a local ZIP. Screenshots still require review. Nothing is sent automatically.
 
