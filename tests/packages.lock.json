@@ -9,23 +9,23 @@
       },
       "MarshalTitan.SentinelCore": {
         "type": "Transitive",
-        "resolved": "0.9.0",
-        "contentHash": "qpCNilFEaEcQAHVVFZzcYehUjxFeY8FjqSFgBeQ7W9fJp32lqa6davnnSoyWF72nS7Xp5dROTEdtB8lWtX0jyQ=="
+        "resolved": "0.9.2",
+        "contentHash": "2b4IUW+HOck5rqV7+waRb3A5guir3/wyLn/UGd8PmYdkA5bxUN4fTmOwrIdof1AyIOrp7rO7gSchbQhj7nZKtQ=="
       },
       "MarshalTitan.SentinelCore.UI": {
         "type": "Transitive",
-        "resolved": "0.9.0",
-        "contentHash": "aUIIMe+BrKGPLwRozup+4Y+uOWMoOisVOfkWEk8WDm5aaFgXDE63lP/AT+jcbMZrA5Qy8JU3xG5Y5rq+8bXQlA==",
+        "resolved": "0.9.2",
+        "contentHash": "U1ZLsRXfSol4o4DQpfcSP11LUNAWVqguuLPAXFvNFsgqkIsvnE2aeCtz1wEO8jxCAvLTUmCSX0bRu8s4sROAWg==",
         "dependencies": {
-          "MarshalTitan.SentinelCore": "0.9.0"
+          "MarshalTitan.SentinelCore": "0.9.2"
         }
       },
       "sentinelrewind": {
         "type": "Project",
         "dependencies": {
           "DalamudPackager": "[15.0.0, )",
-          "MarshalTitan.SentinelCore": "[0.9.0, 0.9.0]",
-          "MarshalTitan.SentinelCore.UI": "[0.9.0, 0.9.0]"
+          "MarshalTitan.SentinelCore": "[0.9.2, 0.9.2]",
+          "MarshalTitan.SentinelCore.UI": "[0.9.2, 0.9.2]"
         }
       }
     }
