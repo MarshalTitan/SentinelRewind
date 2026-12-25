@@ -83,6 +83,12 @@ internal sealed class IncidentDetector
             bursts[key]=(r.Start,r.Count+1,value);
             return r.Count+1==repeats?k:Incident.None;
         }
+        if(e.Navigation is {} navigation)
+        {
+            if(navigation.Level==Severity.Error || navigation.Code=="Stalled")return Incident.Navigation;
+            if(navigation.Code=="LoopDetected")return Incident.Repath;
+            if(navigation.Code=="Recovery")return Burst(Incident.Repath);
+        }
         if(e.Kind==SignalKind.NavigationRequested)return Burst(Incident.Repath);
         if(e.Kind==SignalKind.TeleportRequested || e.Observation==Observation.TeleportCast)return Burst(Incident.Teleports);
         if(e.Kind==SignalKind.StateChanged && e.Number is {} state)return Burst(Incident.StateLoop,state);

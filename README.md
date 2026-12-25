@@ -2,6 +2,16 @@
 
 Sentinel Rewind records a bounded, local timeline for troubleshooting in Dalamud. You can inspect the last few minutes, freeze an issue and explicitly save a shareable report. Rewind runs independently of Sentinel Hub and never issues gameplay commands.
 
+## 0.5.0.0 · MappingTheRealm diagnostics
+
+Keep **Recording → Sentinel events** enabled to include movement events from participating plugins. After a failed route, use **/srewind capture 5 → Capture → Copy navigation report**. The button appears when a capture includes navigation events. The report shows the last 64 transitions with relative timing, plugin, workflow category, MTR and IPC versions, readiness, movement mode, ownership, approximate distance, retry count and recognized reasons. Unrecognized errors have a generic label.
+
+The recording includes requests, changed destinations, mesh status, path failures, stalls and loops, mount and landing problems, recovery attempts, cancellations and competing owners. Review the travel timeline, issue summary and local ZIP preview. The dedicated navigation report excludes coordinates, raw workflow or destination text, chat and names. The wider ZIP can include separate game positions and any screenshot you approved.
+
+This integration requires neither Hub nor a navigation provider to use Rewind. Get [MappingTheRealm 2.0+](https://github.com/PunishXIV/MappingTheRealm) for travel through the Puni.sh repository at https://love.puni.sh/ment.json. Use the owning Sentinel plugin or Hub for route control. Rewind observes only.
+
+Recording uses the existing memory and retention limits. The event listener accepts at most 48 calls per second and coalesces duplicate observations for 750 ms per sender. No new background file writes or navigation polling are required. Automated coverage exercises the event projection, retention, privacy and report generation. Confirm a real handoff and travel failure in a live client.
+
 ## Getting started
 
 1. In Dalamud Settings, open Experimental → Custom Plugin Repositories and add the [Sentinel catalog](https://raw.githubusercontent.com/MarshalTitan/Sentinel/main/repo.json).

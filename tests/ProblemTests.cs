@@ -8,7 +8,7 @@ internal static class ProblemTests
         var pending=new ReportRequest();
         check(!pending.Queue("SentinelWorkshop"),"Never enqueue before first logged-in tick");
         check(!pending.Take(true,out _),"Arm without phantom requests");
-        check(!pending.Queue(null)&&!pending.Queue("Private label")&&!pending.Queue("vnavmesh"),
+        check(!pending.Queue(null)&&!pending.Queue("Private label")&&!pending.Queue("MappingTheRealm"),
             "Reject arbitrary text and non-Sentinel dependency aliases");
         check(Task.Run(()=>pending.Queue("SentinelWorkshop")).GetAwaiter().GetResult()&&!pending.Queue("SentinelAzure"),
             "Accept a single cross-thread request and never replace it");

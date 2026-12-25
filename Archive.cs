@@ -109,7 +109,7 @@ internal static class Archive
         using (var stream = zip.CreateEntry("events.json").Open())
             JsonSerializer.Serialize(stream, snapshot.Events.Select(e => new
             {
-                e.Utc, e.Level, e.Origin, e.Action, e.Number, e.Service, e.Bookmark, LatencyMs=e.Game?.LatencyMs,
+                e.Utc, e.Level, e.Origin, e.Action, e.Number, e.Service, e.Navigation, e.Bookmark, LatencyMs=e.Game?.LatencyMs,
                 Performance = e.Performance.Count > 0 ? e.Performance : (Frames?)null
             }), Json);
         using (var stream = zip.CreateEntry("gameplay.json").Open())
@@ -129,6 +129,8 @@ internal static class Archive
                 {
                     Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3), e.Source, e.Bookmark, e.Action
                 }),
+                Navigation = snapshot.Events.Where(e=>e.Navigation!=null).Select(e=>new {
+                    Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Service,e.Navigation }),
                 Workflow = snapshot.Events.Where(e=>e.Source!=SentinelCore.Diagnostics.SignalSource.Rewind)
                     .Select(e=>new { Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Source,e.Kind,e.Level,e.Number,e.Trace,e.Duration }),
                 IncludesTimelineImage = approvedTimelinePng != null

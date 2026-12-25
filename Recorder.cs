@@ -50,7 +50,7 @@ internal enum Service
 {
     SentinelRewind, SentinelHub, SRankSentinel, SentinelTrain, SentinelLeves, SentinelScheduler,
     SentinelRelay, ClassySentinel, SentinelHUD, SentinelProfiles, SentinelDuo, SentinelGoals,
-    SentinelInventory, vnavmesh, Lifestream, SonarPlugin, HuntAlerts, Splatoon,
+    SentinelInventory, MappingTheRealm, Lifestream, SonarPlugin, HuntAlerts, Splatoon,
     SentinelSpoils, SentinelFarms, SentinelReset, SentinelAzure, SentinelWorkshop, BossMod, BossModReborn, RotationSolver, WrathCombo, AutoDuty, Questionable,
     SentinelRoster, SentinelExchange, SentinelGlamour, SentinelAtlas, PvPSentinel
 }
@@ -103,7 +103,7 @@ internal enum Observation
 {
     Signal, MovementStarted, MovementStopped, TargetCleared, TeleportCast, ReturnCast,
     DependencyLoaded, DependencyLost, DependencyChanged, InventoryUnavailable,
-    FrameSample, FrameHitch, GameUnavailable, Gameplay, Workflow, Diagnostic
+    FrameSample, FrameHitch, GameUnavailable, Gameplay, Workflow, Diagnostic, Navigation
 }
 
 internal enum Severity { Info, Warning, Error }
@@ -138,10 +138,11 @@ internal struct Frames
 // Gameplay labels come from game sheets or generated session aliases. Never use actor names.
 internal readonly record struct Entry(
     DateTime Utc, SignalSource Source, SignalKind? Kind = null, int? Number = null,
-    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None, Trace? Trace=null,Incident Finding=Incident.None,int Duration=0)
+    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None, Trace? Trace=null,Incident Finding=Incident.None,int Duration=0, NavigationObservation? Navigation=null)
 {
     public Severity Level => Observation switch
     {
+        Observation.Navigation when Navigation!=null => Navigation.Level,
         Observation.Diagnostic => Severity.Warning,
         Observation.Gameplay when Game?.Event is Moment.ActionFeedOverflow or Moment.ActionFeedUnavailable
             or Moment.Death or Moment.DutyWipe or Moment.JumpStalled => Severity.Warning,
@@ -175,12 +176,13 @@ internal readonly record struct Entry(
         _ => Source.ToString()
     };
 
-    public string Action => (Game?.Event.ToString() ?? Kind?.ToString() ?? Observation.ToString());
+    public string Action => Navigation?.Code ?? (Game?.Event.ToString() ?? Kind?.ToString() ?? Observation.ToString());
     private static readonly Regex Words = new("(?<=[a-z])(?=[A-Z])", RegexOptions.CultureInvariant);
     public string Message
     {
         get
         {
+            if(Navigation!=null)return Navigation.Display;
             if(Finding!=Incident.None)return $"Possible {Finding} · {Duration}s · {Trace?.Display}";
             if(Trace!=null)return Trace.Display;
             if (Game is {} game) return game.Describe;
@@ -198,7 +200,7 @@ internal readonly record struct Entry(
         }
     }
 
-    public bool IsTravel => Game?.IsMovement==true || Observation is Observation.MovementStarted or Observation.MovementStopped
+    public bool IsTravel => Navigation!=null || Game?.IsMovement==true || Observation is Observation.MovementStarted or Observation.MovementStopped
         or Observation.TeleportCast or Observation.ReturnCast || Kind is SignalKind.MountRequested or SignalKind.Mounted
         or SignalKind.Dismounted or SignalKind.NavigationRequested or SignalKind.NavigationSucceeded
         or SignalKind.NavigationFailed or SignalKind.TeleportRequested or SignalKind.TeleportSucceeded
@@ -312,6 +314,7 @@ internal sealed class Recorder
         {
             bool enabled = entry.Observation switch
             {
+                Observation.Navigation => policy.MonitorSignals && entry.Navigation!=null,
                 Observation.Workflow or Observation.Diagnostic when entry.Source!=SignalSource.Rewind=>policy.MonitorSignals,
                 Observation.Gameplay when entry.Game==null => false,
                 Observation.Gameplay when entry.Game is { Event:Moment.Position } => policy.MonitorGame && policy.MonitorPositions,

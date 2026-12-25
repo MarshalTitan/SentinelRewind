@@ -71,6 +71,7 @@ internal sealed partial class Feature : IDisposable
         if (pi != null)
         {
             subscription = SentinelSignals.Listen(pi, Receive);
+            ConnectNavigation();
             pi.ActivePluginsChanged += Changed;
         }
         if (client != null)
@@ -107,6 +108,8 @@ internal sealed partial class Feature : IDisposable
     public void Dispose()
     {
         disposed = true;
+        try { unregisterNavigation?.Invoke(); } catch { }
+        unregisterNavigation=null;
         DisconnectReports();
         try { unregisterFocus?.Invoke(); } catch { }
         unregisterFocus=null;
@@ -226,6 +229,7 @@ internal sealed partial class Feature : IDisposable
     private void Configure()
     {
         requests.Clear();
+        ResetNavigation();
         watch.Reset();lastNpc=0;npcVisible=false;
         // Commit callbacks received under the previous settings before applying changes.
         DrainActions();
@@ -257,6 +261,7 @@ internal sealed partial class Feature : IDisposable
     private void Clear()
     {
         requests.Clear();
+        ResetNavigation();
         History.Clear();watch.Reset();lastNpc=0;npcVisible=false;
         owner=0;
         priorZone=null;
@@ -318,6 +323,7 @@ internal sealed partial class Feature : IDisposable
             frames.Record(sender.UpdateDelta.TotalMilliseconds);
             if (now >= nextFrames) FlushFrames();
         }
+        acceptNavigation=settings.MonitorSignals;
         try { CheckProgress(now); }
         catch { watch.Reset(); nextWatch=now+5000; }
         if (!settings.MonitorGame || now < nextSample) return;

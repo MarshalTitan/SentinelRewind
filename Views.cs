@@ -95,6 +95,13 @@ internal sealed partial class Feature
             if (c.Button("folder", "Copy folder path", 4, y, 235, 39)) ImGui.SetClipboardText(exportedDirectory);
             y += 55;
         }
+        if (snapshot.Events.Any(e=>e.Navigation!=null))
+        {
+            if(c.Button("copyNavigation","Copy navigation report",4,y,315,41,ObsidianIcon.Map,Mint,
+                    "Copies the last 64 recorded navigation transitions. Excludes coordinates and game screenshots."))
+                ImGui.SetClipboardText(NavigationObservation.Report(snapshot));
+            y+=54;
+        }
         y = ShowIssue(c,y);
         y = ImageSection(c, snapshot, y);
         c.Text("report.txt   ·   events.json   ·   gameplay.json   ·   diagnostics.json" + (includeImage ? "   ·   timeline.png" : ""), 5, y + 12, 17, width - 12, Muted);
@@ -166,7 +173,7 @@ internal sealed partial class Feature
         { settings.Recording = !settings.Recording; Configure(); }
         if (Row(1, "Game activity", "Areas, duties, job, health, movement, mounts and targets.", settings.MonitorGame))
         { settings.MonitorGame = !settings.MonitorGame; Configure(); }
-        if (Row(2, "Sentinel events", "Typed decisions and outcomes from participating plugins.", settings.MonitorSignals))
+        if (Row(2, "Sentinel events", "Decisions, outcomes and navigation from participating plugins.", settings.MonitorSignals))
         { settings.MonitorSignals = !settings.MonitorSignals; Configure(); }
         if (Row(3, "Frame timing", "Average and peak framework intervals in five-second batches.", settings.MonitorFrames))
         { settings.MonitorFrames = !settings.MonitorFrames; Configure(); }

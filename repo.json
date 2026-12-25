@@ -4,7 +4,7 @@
     "Name": "Sentinel Rewind",
     "InternalName": "SentinelRewind",
     "AssemblyVersion": "0.4.0.4",
-    "Description": "Review spell casts, confirmed actions, combat, movement and plugin events. Capture a local issue report with optional coordinates. Use /srewind to open Sentinel Rewind. Works independently of Sentinel Hub.",
+    "Description": "Review MappingTheRealm diagnostics, spell casts, combat, movement and plugin events. Copy a sanitized navigation report. Capture a local issue report with optional coordinates. Use /srewind to open Sentinel Rewind. Works independently of Sentinel Hub.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelRewind",
     "Tags": [

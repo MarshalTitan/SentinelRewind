@@ -70,7 +70,7 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
         var pivot=rows.LastOrDefault(e=>Relevant(e)&&e.Bookmark!=Incident.None);
         if(pivot.Utc==default)pivot=rows.LastOrDefault(e=>Relevant(e)&&e.Level!=Severity.Info);
         bool incident=pivot.Utc!=default;
-        if(!incident)pivot=rows.LastOrDefault(e=>Relevant(e)&&e.Trace!=null);
+        if(!incident)pivot=rows.LastOrDefault(e=>Relevant(e)&&(e.Trace!=null||e.Navigation!=null));
         var service=requested??pivot.Service??(pivot.Utc==default?Service.SentinelRewind:Watch.ServiceFor(pivot.Source));
         var source=Watch.SourceFor(service);
         var deps=snapshot.Dependencies;
@@ -110,6 +110,8 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
             vitals is {} hp?$"HP {hp.Hp}/{hp.MaxHp} · MP {hp.Mp}/{hp.MaxMp} · CP {hp.Cp}":"Resources unavailable",
             target==null?"No recent target change":$"Latest target · {target.Aim} · distance {target.Distance?.ToString("0.0")??"?"}",
         };
+        if(context.LastOrDefault(e=>e.Service==service && e.Navigation!=null).Navigation is {} movement)
+            lines.Insert(2,"Navigation · "+movement.Display);
         if(last is {} g)
             lines.Add($"Conditions · in combat {g.InCombat?.ToString()??"unknown"} · mounted {g.Mounted?.ToString()??"unknown"} · airborne {g.Flying?.ToString()??"unknown"}");
         if(pivot.Finding==Incident.Synthesis)lines.Add("Quality was full with no change in synthesis progress across the observation interval.");
