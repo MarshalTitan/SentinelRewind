@@ -132,5 +132,6 @@ GameplayTests.Run(Check);
 ReviewTests.Run(Check);
 NavigationTests.Run(Check);
 ProblemTests.Run(Check);
+AutomationTests.Run(Check);
 SentinelRewind.SurfaceTests.Run();
 Console.WriteLine($"Sentinel Rewind passed {checks} checks.");

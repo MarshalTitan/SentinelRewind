@@ -28,7 +28,8 @@ public sealed class Settings : SentinelPreferences
     internal void Normalize()
     {
         if(DetectorSchema==0 && IncidentMask==255)IncidentMask=(int)Incident.All;
-        DetectorSchema=1;
+        if(DetectorSchema<2 && IncidentMask==4194303)IncidentMask=(int)Incident.All;
+        DetectorSchema=2;
         Repeats=Math.Clamp(Repeats,2,12);
         BurstSeconds=Math.Clamp(BurstSeconds,5,180);
         DelaySeconds=Math.Clamp(DelaySeconds,10,300);
@@ -138,7 +139,7 @@ internal struct Frames
 // Gameplay labels come from game sheets or generated session aliases. Never use actor names.
 internal readonly record struct Entry(
     DateTime Utc, SignalSource Source, SignalKind? Kind = null, int? Number = null,
-    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None, Trace? Trace=null,Incident Finding=Incident.None,int Duration=0, NavigationObservation? Navigation=null)
+    Observation Observation = Observation.Signal, Service? Service = null, Frames Performance = default, Gameplay? Game = null, Incident Bookmark=Incident.None, Trace? Trace=null,Incident Finding=Incident.None,int Duration=0, NavigationObservation? Navigation=null, WorkSample? Work=null)
 {
     public Severity Level => Observation switch
     {
@@ -176,12 +177,13 @@ internal readonly record struct Entry(
         _ => Source.ToString()
     };
 
-    public string Action => Navigation?.Code ?? (Game?.Event.ToString() ?? Kind?.ToString() ?? Observation.ToString());
+    public string Action => Work?.Step.ToString() ?? Navigation?.Code ?? (Game?.Event.ToString() ?? Kind?.ToString() ?? Observation.ToString());
     private static readonly Regex Words = new("(?<=[a-z])(?=[A-Z])", RegexOptions.CultureInvariant);
     public string Message
     {
         get
         {
+            if(Work!=null)return Work.Display+(Finding==Incident.None?"":" · possible "+WorkReport.Problem(this));
             if(Navigation!=null)return Navigation.Display;
             if(Finding!=Incident.None)return $"Possible {Finding} · {Duration}s · {Trace?.Display}";
             if(Trace!=null)return Trace.Display;

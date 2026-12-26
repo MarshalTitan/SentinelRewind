@@ -96,6 +96,13 @@ internal sealed partial class Feature
             if (c.Button("folder", "Copy folder path", 4, y, 235, 39)) ImGui.SetClipboardText(exportedDirectory);
             y += 55;
         }
+        if (snapshot.Events.Any(WorkReport.Related))
+        {
+            if(c.Button("copyAutomation","Copy automation report",4,y,315,41,ObsidianIcon.History,Mint,
+                    "Leves and Workshop. Copies versions, workflow steps, suspected problems and recovery. Excludes names, coordinates and images."))
+                ImGui.SetClipboardText(WorkReport.Copy(snapshot));
+            y+=54;
+        }
         if (snapshot.Events.Any(e=>e.Navigation!=null))
         {
             if(c.Button("copyNavigation","Copy navigation report",4,y,315,41,ObsidianIcon.Map,Mint,
@@ -196,7 +203,8 @@ internal sealed partial class Feature
         { settings.MonitorLatency = !settings.MonitorLatency; Configure(); }
         if (Row(8, "Nearby enemy casts", "Sample additional hostile NPC cast bars during combat outside PvP.", settings.MonitorEnemies))
         { settings.MonitorEnemies = !settings.MonitorEnemies; Configure(); }
-        var marks=c.At(0,1067,c.Width,655);
+        float marksHeight=83+52*((IncidentDetector.Choices.Length+1)/2);
+        var marks=c.At(0,1067,c.Width,marksHeight);
         marks.Card("Automatic bookmarks",ObsidianIcon.Star);
         for (int i=0;i<IncidentDetector.Choices.Length;i++)
         {
@@ -208,7 +216,7 @@ internal sealed partial class Feature
             if (marks.Hit("bookmark-"+i,x,top,w-3,45))
             { settings.IncidentMask^=(int)key; Configure(); }
         }
-        c.Cursor(6,1740);
+        c.Cursor(6,1085+marksHeight);
         int delay=settings.DelaySeconds,burst=settings.BurstSeconds,repeats=settings.Repeats;
         bool share=settings.ShareRunStatistics;
         bool edit=ImGui.SliderInt("Stall threshold (s)",ref delay,10,300);

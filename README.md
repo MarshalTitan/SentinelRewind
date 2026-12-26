@@ -2,6 +2,14 @@
 
 Sentinel Rewind records a bounded, local timeline for troubleshooting in Dalamud. You can inspect the last few minutes, freeze an issue and explicitly save a shareable report. Rewind runs independently of Sentinel Hub and never issues gameplay commands.
 
+## 0.6.0.0 · Leves and Workshop diagnostics
+
+Keep **Recording → Sentinel events** enabled. Open **Capture → Report Issue** after a problem and choose **Copy automation report** to copy the last observed steps, known plugin versions, suspected issue, recovery count and up to 32 recent transitions. The button appears when the frozen capture has Leves or Workshop evidence. No screenshot, coordinates, item or NPC names, provider messages, queue labels or character identifiers enter this clipboard report. It stays local until you share it.
+
+Rewind observes the read-only Leves Live and Workshop Production channels once per second while recording. It recognizes unverified NPCs, acceptance retries, unresolved dialogue and deliveries, item mismatches, missing ingredients, possible intermediate production stalls, synthesis quality and progress problems, navigation ownership conflicts, inventory capacity, recovery loops, missing rewards and inconsistent allowance charges. Separate acceptance and delivery counts keep triple and six-order hand-ins distinct from spending. The regular navigation and synthesis detectors still run when the newer channels are unavailable.
+
+Review **Recording → Automatic bookmarks** to adjust Levequest delivery and Production orders, delay and repeat thresholds. Old default masks include the new bookmarks. Custom choices are retained. A stall is a reason to inspect the timeline, not proof of a game failure. Pauses, unavailable samples and loading interrupt the stall clock. Diagnostic state is bounded to the last observation per provider and the existing rolling timeline. No background files are created. Supervised testing is still needed for actual game timing, add-on layouts and provider handoffs.
+
 ## 0.5.0.1 · MappingTheRealm dependency card
 
 During recording with plugin monitoring enabled, **Dependencies** offers the Puni.sh repository only when Dalamud confirms MappingTheRealm is missing. Installed copies show **Open Settings** and guidance if you need to update or enable the plugin. A paused recording still shows the last scan without live controls.

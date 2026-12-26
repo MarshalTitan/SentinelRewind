@@ -69,9 +69,12 @@ internal sealed class Watch
     private readonly Dictionary<SignalSource,Trace> latest=[];
     private readonly Dictionary<SignalSource,(Vector3 Origin,long At)> paths=[];
     private long lastEffect;
+    internal readonly WorkWatch Leves=new(SignalSource.Leves);
+    internal readonly WorkWatch Workshop=new(SignalSource.Workshop);
     public void Reset()
     {
         began.Clear(); latest.Clear(); paths.Clear(); lastEffect=0;
+        Leves.Clear();Workshop.Clear();
     }
     internal static Service ServiceFor(SignalSource source)=>source switch
     {
@@ -141,15 +144,14 @@ internal sealed partial class Feature
         var a=gui.GetAddonByName(name,1);
         return !a.IsNull&&a.IsVisible;
     }
-    private Synthesis? ReadProduction()
+    private string? ReadWork(string channel)
     {
         try
         {
-            var ipc=pi!.GetIpcSubscriber<string>("Sentinel.SentinelWorkshop.Production.v1");
-            if(ipc.HasFunction && ipc.InvokeFunc() is {Length:>1 and <2048} json &&
-               JsonSerializer.Deserialize<Synthesis>(json) is {Valid:true} craft)return craft;
+            var ipc=pi!.GetIpcSubscriber<string>(channel);
+            if(ipc.HasFunction && ipc.InvokeFunc() is {Length:>1 and <=16384} json)return json;
         }
-        catch { }
+        catch { /* An unavailable provider ends this sample. */ }
         return null;
     }
 
@@ -183,7 +185,22 @@ internal sealed partial class Feature
         foreach(var (source,id) in providers)
         {
             var state=WorkflowPort.Read(pi,id);
-            var craft=source==SignalSource.Workshop&&state?.Phase=="Running"?ReadProduction():null;
+            Synthesis? craft=null;
+            if(source==SignalSource.Leves)
+            {
+                var live=ReadWork("Sentinel.SentinelLeves.Live.v1");
+                watch.Leves.Poll(History,WorkSample.Read(source,live),tick,utc,loading||local==null||local.IsDead,settings.DelaySeconds);
+            }
+            if(source==SignalSource.Workshop)
+            {
+                var json=ReadWork("Sentinel.SentinelWorkshop.Production.v1");
+                watch.Workshop.Poll(History,WorkSample.Read(source,json),tick,utc,loading||local==null||local.IsDead,settings.DelaySeconds);
+                if(json!=null&&state?.Phase=="Running")
+                {
+                    try { if(JsonSerializer.Deserialize<Synthesis>(json) is {Valid:true} synthesis)craft=synthesis; }
+                    catch(JsonException) { }
+                }
+            }
             watch.Tick(tick,utc,History,source,Trace.Read(state,craft,source),settings.MonitorGame&&settings.MonitorPositions?local?.Position:null,
                 blocked,loading,confirm,false,false,settings.DelaySeconds);
         }

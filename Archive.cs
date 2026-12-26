@@ -132,7 +132,7 @@ internal static class Archive
                 Navigation = snapshot.Events.Where(e=>e.Navigation!=null).Select(e=>new {
                     Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Service,e.Navigation }),
                 Workflow = snapshot.Events.Where(e=>e.Source!=SentinelCore.Diagnostics.SignalSource.Rewind)
-                    .Select(e=>new { Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Source,e.Kind,e.Level,e.Number,e.Trace,e.Duration }),
+                    .Select(e=>new { Seconds=Math.Round((e.Utc-snapshot.EndUtc).TotalSeconds,3),e.Source,e.Kind,e.Level,e.Number,e.Trace,e.Work,e.Duration }),
                 IncludesTimelineImage = approvedTimelinePng != null
             }, Json);
         if (approvedTimelinePng != null)

@@ -21,6 +21,9 @@ internal static class SurfaceTests
             var options = new Settings();
             using var feature = Demo.Create(options);
             ReviewTests.Populate(feature);
+            feature.History.Observe(new(DateTime.UtcNow,SentinelCore.Diagnostics.SignalSource.Leves,
+                Observation:Observation.Workflow,Work:new(WorkStep.Pickup,WorkProblem.None,false,0,1,0)));
+            feature.Capture();
             using var panel = new SentinelPanel(options, "Sentinel Rewind", feature.Pages, () => { }, feature.Draw) { Open = true };
             foreach (var (width, height, scale) in new[] { (1920, 1080, 1f), (2560, 1440, 1.25f), (3840, 2160, 2f) })
             foreach (var theme in Enumerable.Range(0, ThemeSpec.BuiltIns.Count + 1))

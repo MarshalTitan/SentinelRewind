@@ -33,7 +33,7 @@ internal enum Incident
     None=0, Death=1, Wipe=2, FrameDrop=4, LatencySpike=8, Navigation=16, RepeatedAction=32,
     WorkflowError=64, UnexpectedStop=128, Motionless=256, Repath=512, Teleports=1024, Craft=2048,
     Synthesis=4096, Interrupted=8192, InactiveCombat=16384, RepeatedNpc=32768, Prompt=65536,
-    StateLoop=131072, AvailabilityChange=262144, Loading=524288, RepeatWipe=1048576, DependencyWait=2097152, All=4194303
+    StateLoop=131072, AvailabilityChange=262144, Loading=524288, RepeatWipe=1048576, DependencyWait=2097152, Leves=4194304, Production=8388608, All=16777215
 }
 
 internal sealed class IncidentDetector
@@ -49,7 +49,8 @@ internal sealed class IncidentDetector
         (Incident.Interrupted,"Casts ending early"),(Incident.InactiveCombat,"No combat effects"),
         (Incident.RepeatedNpc,"Repeated NPC dialogue"),(Incident.Prompt,"Unresolved prompt"),
         (Incident.StateLoop,"Repeated workflow state"),(Incident.AvailabilityChange,"Plugin unloaded"),
-        (Incident.Loading,"Long loading screen"),(Incident.RepeatWipe,"Repeated wipes"),(Incident.DependencyWait,"Long dependency wait")
+        (Incident.Loading,"Long loading screen"),(Incident.RepeatWipe,"Repeated wipes"),(Incident.DependencyWait,"Long dependency wait"),
+        (Incident.Leves,"Levequest delivery"),(Incident.Production,"Production orders")
     ];
     private readonly Dictionary<SignalSource,(DateTime Start,uint Row,int Count)> failures=[];
     internal readonly HashSet<SignalSource> Paths=[];
@@ -83,9 +84,18 @@ internal sealed class IncidentDetector
             bursts[key]=(r.Start,r.Count+1,value);
             return r.Count+1==repeats?k:Incident.None;
         }
+        if(WorkReport.Related(e))
+        {
+            if(e.Kind is SignalKind.ActivityCompleted or SignalKind.Stopped or SignalKind.Started or SignalKind.LeveCompleted)
+                bursts.Remove((e.Source,Incident.StateLoop));
+            if(e.Kind==SignalKind.Recovery)return Burst(Incident.StateLoop,-1);
+            if(e.Work is {Step:WorkStep.Pickup,Retries:>0} pickup && pickup.Retries==repeats)
+                return Incident.Leves;
+        }
         if(e.Navigation is {} navigation)
         {
-            if(navigation.Level==Severity.Error || navigation.Code=="Stalled")return Incident.Navigation;
+            if(navigation.Code=="OwnershipConflict")return Incident.Navigation;
+            if(navigation.Level==Severity.Error || navigation.Code=="Stalled")return Incident.Navigation|Burst(Incident.Repath,-1);
             if(navigation.Code=="LoopDetected")return Incident.Repath;
             if(navigation.Code=="Recovery")return Burst(Incident.Repath);
         }

@@ -70,7 +70,7 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
         var pivot=rows.LastOrDefault(e=>Relevant(e)&&e.Bookmark!=Incident.None);
         if(pivot.Utc==default)pivot=rows.LastOrDefault(e=>Relevant(e)&&e.Level!=Severity.Info);
         bool incident=pivot.Utc!=default;
-        if(!incident)pivot=rows.LastOrDefault(e=>Relevant(e)&&(e.Trace!=null||e.Navigation!=null));
+        if(!incident)pivot=rows.LastOrDefault(e=>Relevant(e)&&(e.Trace!=null||e.Navigation!=null||e.Work!=null));
         var service=requested??pivot.Service??(pivot.Utc==default?Service.SentinelRewind:Watch.ServiceFor(pivot.Source));
         var source=Watch.SourceFor(service);
         var deps=snapshot.Dependencies;
@@ -90,6 +90,7 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
         var frames=context.LastOrDefault(e=>e.Performance.Count>0).Performance;
         var latency=context.LastOrDefault(e=>e.Game?.LatencyMs!=null).Game?.LatencyMs;
         string observation=incident?(pivot.Bookmark!=Incident.None?pivot.Bookmark.ToString():pivot.Action):"No incident detected in this capture";
+        if(incident&&WorkReport.Related(pivot))observation=WorkReport.Problem(pivot);
         int duration=pivot.Duration;
         if(duration==0 && incident)
         {
@@ -112,6 +113,13 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
         };
         if(context.LastOrDefault(e=>e.Service==service && e.Navigation!=null).Navigation is {} movement)
             lines.Insert(2,"Navigation · "+movement.Display);
+        if(WorkReport.Related(pivot))
+        {
+            if(before.LastOrDefault(e=>e.Source==source&&e.Work!=null).Work is {} work)
+                lines.Insert(2,"Automation · "+work.Display);
+            int retries=context.Count(e=>e.Source==source&&(e.Kind is SignalKind.Recovery or SignalKind.Resumed||e.Navigation?.Code=="Recovery"));
+            lines.Add($"Recent recovery and resume events · {retries}");
+        }
         if(last is {} g)
             lines.Add($"Conditions · in combat {g.InCombat?.ToString()??"unknown"} · mounted {g.Mounted?.ToString()??"unknown"} · airborne {g.Flying?.ToString()??"unknown"}");
         if(pivot.Finding==Incident.Synthesis)lines.Add("Quality was full with no change in synthesis progress across the observation interval.");
