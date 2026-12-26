@@ -3,7 +3,7 @@
     "Author": "MTitan",
     "Name": "Sentinel Rewind",
     "InternalName": "SentinelRewind",
-    "AssemblyVersion": "0.5.0.1",
+    "AssemblyVersion": "0.6.0.0",
     "Description": "Review MappingTheRealm diagnostics, spell casts, combat, movement and plugin events. Copy a sanitized navigation report. Capture a local issue report with optional coordinates. Use /srewind to open Sentinel Rewind. Works independently of Sentinel Hub.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelRewind",
@@ -20,12 +20,12 @@
     "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelRewind/main/assets/icon.png",
     "Punchline": "Review a local diagnostic timeline and capture redacted issue reports.",
     "AcceptsFeedback": true,
-    "TestingAssemblyVersion": "0.5.0.1",
+    "TestingAssemblyVersion": "0.6.0.0",
     "TestingDalamudApiLevel": 15,
     "SupportsProfiles": true,
-    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelRewind/releases/download/v0.5.0.1/SentinelRewind.zip",
-    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelRewind/releases/download/v0.5.0.1/SentinelRewind.zip",
-    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelRewind/releases/download/v0.5.0.1/SentinelRewind.zip",
-    "LastUpdate": 1798250949
+    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelRewind/releases/download/v0.6.0.0/SentinelRewind.zip",
+    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelRewind/releases/download/v0.6.0.0/SentinelRewind.zip",
+    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelRewind/releases/download/v0.6.0.0/SentinelRewind.zip",
+    "LastUpdate": 1798262202
   }
 ]
