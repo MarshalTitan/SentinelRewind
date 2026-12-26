@@ -2,6 +2,10 @@
 
 Sentinel Rewind records a bounded, local timeline for troubleshooting in Dalamud. You can inspect the last few minutes, freeze an issue and explicitly save a shareable report. Rewind runs independently of Sentinel Hub and never issues gameplay commands.
 
+## 0.5.0.1 · MappingTheRealm dependency card
+
+During recording with plugin monitoring enabled, **Dependencies** offers the Puni.sh repository only when Dalamud confirms MappingTheRealm is missing. Installed copies show **Open Settings** and guidance if you need to update or enable the plugin. A paused recording still shows the last scan without live controls.
+
 ## 0.5.0.0 · MappingTheRealm diagnostics
 
 Keep **Recording → Sentinel events** enabled to include movement events from participating plugins. After a failed route, use **/srewind capture 5 → Capture → Copy navigation report**. The button appears when a capture includes navigation events. The report shows the last 64 transitions with relative timing, plugin, workflow category, MTR and IPC versions, readiness, movement mode, ownership, approximate distance, retry count and recognized reasons. Unrecognized errors have a generic label.

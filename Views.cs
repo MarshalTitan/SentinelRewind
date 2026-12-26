@@ -1,4 +1,5 @@
 using Dalamud.Bindings.ImGui;
+using SentinelCore.Navigation;
 using SentinelCore.UI;
 using static SentinelCore.UI.Obsidian;
 
@@ -152,8 +153,16 @@ internal sealed partial class Feature
         }
         c.Cursor(0, 130);
         foreach (var d in Dependencies)
+        {
+            // Do not offer live actions from a paused recording's historical scan.
+            if (d.Service == Service.MappingTheRealm && settings.Recording && settings.MonitorDependencies)
+            {
+                MtrDependency.Draw(pi, c.Scale, "Optional navigation provider for the plugins whose routes Rewind records.");
+                continue;
+            }
             SentinelStatusCard.DrawPlugin(d.Service.ToString(), d.Name, d.Status, d.Loaded,
                 required: false, scale: c.Scale, description: d.Version == null ? null : $"Version {d.Version}");
+        }
         return (ImGui.GetCursorScreenPos().Y - c.Origin.Y) / c.Scale;
     }
 

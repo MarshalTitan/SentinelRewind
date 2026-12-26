@@ -77,7 +77,7 @@ def publish(info):
     # No edit or clobber path. A version collision fails closed.
     subprocess.run(["gh", "release", "create", tag, str(path), "--repo", repo,
                     "--target", os.environ["GITHUB_SHA"], "--title", info["Name"] + " " + version,
-                    "--notes", info["Description"]], check=True)
+                    "--notes", "Dependencies offers the Puni.sh repository only when MappingTheRealm is missing. Installed copies show settings and enable or update guidance. Paused recordings retain the last scan." if version == "0.5.0.1" else info["Description"]], check=True)
     url = f"https://github.com/{repo}/releases/download/{tag}/{name}.zip"
     if fetch(url) != installer.read_bytes():
         raise ValueError("Public asset changed")
