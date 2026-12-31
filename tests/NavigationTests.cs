@@ -20,6 +20,16 @@ internal static class NavigationTests
             NavigationObservation.Read(Serialize("Requested",state with {Plugin="SentinelRewind"}))==null &&
             NavigationObservation.Read("{")==null && NavigationObservation.Read(new string(' ',4097))==null,
             "Reject unknown, malformed and oversized navigation payloads");
+        check(Dependency.Identify("SentinelPrism")==Service.SentinelPrism,"Prism is a report target");
+        var appearance=TravelReport.Prism(JsonSerializer.Serialize(new {Schema=1,Detected=5,Partial=2,LastIssue=privateValue}));
+        check(appearance!=null && appearance.Contains("2 partial") && !appearance.Contains(privateValue),"numeric Prism fields only");
+        var live=TravelReport.Motion(JsonSerializer.Serialize(new {Schema=1,Owner=privateValue,State=privateValue,
+            Buffs=privateValue,Provider=privateValue,Speed=5,Automated=false,Moving=true}));
+        check(live!=null && !live.Contains(privateValue) && live.Contains("Manual or external"),"unknown inputs never imply automation");
+        check(TravelReport.Prism("""{"Schema":1,"Detected":-2}""")==null && TravelReport.Motion("{}")==null,
+            "invalid observations");
+        foreach(var code in new[]{"MovingAway","Overshoot","MovementStalled","BuffRejected","ManualOverride","SprintRequested","PelotonRequested"})
+            check(NavigationObservation.Read(Serialize(code))?.Code==code,"bounded event "+code);
         var now=DateTime.UtcNow;
         var recorder=new Recorder();
         var policy=new Settings().Policy;

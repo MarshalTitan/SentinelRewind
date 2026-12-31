@@ -9,15 +9,22 @@ internal sealed record NavigationObservation(
     Service Plugin, string Workflow, string ProviderVersion, int Api, string Code, string State,
     string Movement, int? Distance, int Retries, bool Owns, bool Pending, string Failure)
 {
+    public float? Stationary { get; init; }
+    public int RecoveryCount { get; init; }
+    public float? PathLength { get; init; }
     internal Severity Level => Code switch
     {
-        "OwnershipConflict" or "Stalled" or "LoopDetected" or "Recovery" or "UnexpectedCancellation" => Severity.Warning,
+        "OwnershipConflict" or "Stalled" or "LoopDetected" or "Recovery" or "UnexpectedCancellation" or
+        "MovingAway" or "Overshoot" or "MovementStalled" or "BuffRejected" => Severity.Warning,
         _ when Code.EndsWith("Failed",StringComparison.Ordinal) || Code=="ProviderError" => Severity.Error,
         _ => Severity.Info
     };
     internal string Display => $"{Plugin} · {Workflow} · MTR {ProviderVersion} / IPC {Api} · {Code} · {State} · {Movement}"+
         (Owns?" · owner":Pending?" · pending":"")+(Distance is {} d?$" · ~{d}y":"")+
-        $" · retries {Retries}"+(Failure.Length>0?$" · {Failure}":"");
+        $" · retries {Retries}"+(Failure.Length>0?$" · {Failure}":"")+
+        (Stationary is >0?$" · stationary {Stationary:0.0}s":"")+
+        (PathLength is {} path?$" · path ~{path:0}y":"")+
+        (RecoveryCount>0?$" · recoveries {RecoveryCount}":"");
 
     internal static NavigationObservation? Read(string? json)
     {
@@ -40,7 +47,9 @@ internal sealed record NavigationObservation(
             "Requested" or "DestinationChanged" or "Arrived" or "Cancelled" or "Paused" or "Resumed" or
             "ZoneChanged" or "Released" or "Reserved" or "MeshChanged" or "Recovery" or
             "UnexpectedCancellation" or "OwnershipConflict" or "TakeoffFailed" or "LandingFailed" or "MountFailed" or
-            "Stalled" or "ProviderError" or "Failed" or "CalculationFailed" or "LoopDetected"=>ev.Code,
+            "ManualOverride" or "MovingAway" or "Overshoot" or "SprintRequested" or "PelotonRequested" or
+            "BuffRejected" or "MovementStalled" or "Stalled" or "ProviderError" or "Failed" or
+            "CalculationFailed" or "LoopDetected"=>ev.Code,
             _=>null
         };
         if(code==null)return null;
@@ -66,7 +75,12 @@ internal sealed record NavigationObservation(
             _=>workflow
         };
         int? distance=s.Distance is float d && d is >=0 and <=100000 ? (int)MathF.Round(d):null;
-        return new(id,activity,version,s.ApiVersion,code,state,mode,distance,s.Retries,s.Owns,s.Pending,failure);
+        return new(id,activity,version,s.ApiVersion,code,state,mode,distance,s.Retries,s.Owns,s.Pending,failure)
+        {
+            PathLength=s.RemainingPath is >=0 and <=100000?s.RemainingPath:null,
+            Stationary=s.StationarySeconds is >=0 and <=86400?s.StationarySeconds:null,
+            RecoveryCount=Math.Clamp(s.Recoveries,0,1000000)
+        };
     }
 
     internal static string Report(Snapshot snapshot) => "Sentinel Rewind · MappingTheRealm · seconds before capture end\n"+

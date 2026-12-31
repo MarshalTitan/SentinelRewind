@@ -113,6 +113,7 @@ internal sealed record Issue(Service Service,Entry? At,string[] Lines,RunCompari
         };
         if(context.LastOrDefault(e=>e.Service==service && e.Navigation!=null).Navigation is {} movement)
             lines.Insert(2,"Navigation · "+movement.Display);
+        lines.AddRange(TravelReport.Details(context,service,snapshot.Policy.MonitorPositions && snapshot.Policy.MonitorGame));
         if(WorkReport.Related(pivot))
         {
             if(before.LastOrDefault(e=>e.Source==source&&e.Work!=null).Work is {} work)

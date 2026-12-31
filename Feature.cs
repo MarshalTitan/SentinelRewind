@@ -179,6 +179,16 @@ internal sealed partial class Feature : IDisposable
         FlushFrames();
         frozen = History.Freeze(DateTime.UtcNow, settings.CaptureMinutes, Dependencies) with {Runtime=Runtime()};
         issue=Issue.Diagnose(frozen,requested);
+        // Capture-time context is explicitly separate from the historic incident anchor.
+        if(settings.Recording && settings.MonitorSignals && framework?.IsInFrameworkUpdateThread==true)
+        {
+            string? live=requested==Service.SentinelPrism
+                ? TravelReport.Prism(ReadWork("Sentinel.SentinelPrism.NativeDiagnostics.v1"))
+                : settings.MonitorGame && settings.MonitorPositions
+                    ? TravelReport.Motion(ReadWork("SentinelHub.Movement.Live.v1")) : null;
+            if(live!=null)
+                issue=issue with {Lines=[..issue.Lines.Take(2),"At capture · "+live,..issue.Lines.Skip(2)]};
+        }
         frozen=frozen with { Report=issue };
         overview = Archive.Overview(frozen);
         reportPage = 0;

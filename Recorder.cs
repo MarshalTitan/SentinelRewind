@@ -53,7 +53,7 @@ internal enum Service
     SentinelRelay, ClassySentinel, SentinelHUD, SentinelProfiles, SentinelDuo, SentinelGoals,
     SentinelInventory, MappingTheRealm, Lifestream, SonarPlugin, HuntAlerts, Splatoon,
     SentinelSpoils, SentinelFarms, SentinelReset, SentinelAzure, SentinelWorkshop, BossMod, BossModReborn, RotationSolver, WrathCombo, AutoDuty, Questionable,
-    SentinelRoster, SentinelExchange, SentinelGlamour, SentinelAtlas, PvPSentinel
+    SentinelRoster, SentinelExchange, SentinelGlamour, SentinelAtlas, PvPSentinel, SentinelPrism
 }
 
 internal enum Availability { Unknown, Missing, Disabled, Loaded }
